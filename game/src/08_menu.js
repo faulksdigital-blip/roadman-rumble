@@ -1,5 +1,5 @@
 /* Menus stay outside the gameplay camera. The illustration needs no idle WebGL render loop. */
-const APP = { state:'boot', mode:'king', sel:{gang:'mandem',hero:'pullup',opp:'random',diff:'proper'}, last:0, frameN:0,
+const APP = { state:'boot', mode:'ends', sel:{gang:'mandem',hero:'pullup',opp:'random',diff:'proper'}, last:0, frameN:0,
   set:{sens:1, master:.55, music:true, voice:false, rivals:'soft', shadows:true, shake:true, quality:'auto', fps:false},
   scale:1, panel:'home', prevVolume:.55, frames:0, timeBase:0, slow:0, fast:0 };
 function saveSettings() {
@@ -52,16 +52,41 @@ function updateOptions(){
     if(el.type==='checkbox') el.checked=v; else el.value=v;
   }
 }
+const PLAYBOOK = {
+  ends:{
+    line:'Take the junction. Storm their shop.',
+    brief:'Outnumber them in the circle, then follow it to their shop.',
+    rules:'Hold the junction for 8 seconds. You’ve then got 25 seconds to hold their shop for 10. Reach 5 seconds and you keep that progress on future pushes. If time runs out, both crews head back to the middle. After 3 minutes, hold the junction for 3 seconds to win.',
+    tip:'Keep one eye on the timer. If your shop is under attack, keep them out until the push ends.'
+  },
+  trolley:{
+    line:'Walk it straight through their shop.',
+    brief:'Stay beside the trolley. The larger crew decides which way it rolls.',
+    rules:'Outnumber them beside the trolley to push it. Equal numbers stop it. Ram their shutters or keep it in their half at 3 minutes. If it’s bang in the middle, push it 4 metres into their half to win.',
+    tip:'Save Q for a crowd. Clear the trolley and walk it down the road.'
+  },
+  crown:{
+    line:'Grab the crown. Get it to their shop.',
+    brief:'Run over the crown to take it. First crew to deliver three wins.',
+    rules:'Protect your runner. If they go down, anyone can pick the crown up where they dropped it. The leaders win at 3 minutes. If it’s level, the next delivery wins.',
+    tip:'Knock out the runner to make them drop the crown. Get there first and take it back.'
+  },
+  king:{
+    line:'Get in the circle. Knock them out.',
+    brief:'Outnumber the other crew to score a point every second. First to 30 wins.',
+    rules:'Neither crew scores while the circle is tied. The last 15 seconds count double. Highest score wins after 90 seconds. If it’s level, the next point wins.',
+    tip:'Stick with your crew. Nobody scores while it’s even in the circle.'
+  }
+};
 function buildMenu(){
   const s=APP.sel,h=HEROES[s.hero],g=GANGS[s.gang];
-  const king=APP.mode==='king';
-  $('#select').classList.toggle('quick',king);
-  for(const key of ['war','rush']){
-    const on = APP.mode===key;
-    const b=$('#mode-'+key);
-    b.classList.toggle('selected',on); b.setAttribute('aria-pressed',on);
-  }
-  $('#go').firstChild.textContent=king ? 'Let’s go' : APP.mode==='rush' ? 'Start Junction Rush' : 'Start match';
+  const arcade=APP.mode!=='war', rules=PLAYBOOK[APP.mode];
+  $('#select').classList.toggle('quick',arcade);
+  $('#draft-mode').textContent=MODE_NAMES[APP.mode];
+  $('#draft-size').textContent=arcade ? '3 v 3' : 'Strategy';
+  $('.win-rule b').textContent=rules?.line||'';
+  $('.win-rule span').textContent=rules?.brief||'';
+  $('#go').firstChild.textContent=arcade ? 'Let’s go' : 'Start match';
   const faces=Object.keys(HEROES);
   const pos=i=>(i%3*50)+'% '+(i>2?100:0)+'%';
   const card=(id,i)=>{
@@ -77,8 +102,8 @@ function buildMenu(){
   }
   $('#team-tag').textContent=g.name;
   $('#fighter-name').textContent=h.name;
-  $('#role-tag').textContent=king ? lockerTitle(equippedLook(h.id)) : h.role+'   /   '+h.hp+' HP   /   '+h.speed.toFixed(1)+' pace';
-  const kit=king ? [['Hold click',h.weapon],['Q',KING_SPECIAL[h.id]]] : [['LMB',h.weapon],['Q',h.q],['E',h.e],['F',h.ult]];
+  $('#role-tag').textContent=arcade ? lockerTitle(equippedLook(h.id)) : h.role+'   /   '+h.hp+' HP   /   '+h.speed.toFixed(1)+' pace';
+  const kit=arcade ? [['Hold click',h.weapon],['Q',KING_SPECIAL[h.id]]] : [['LMB',h.weapon],['Q',h.q],['E',h.e],['F',h.ult]];
   $('#kit').innerHTML=kit.map(([key,skill])=>
     '<div class="kit-row"><kbd>'+key+'</kbd><span><b>'+skill.name+'</b> '+skill.desc+'</span></div>').join('');
   const chip=(key,id,label,active)=>'<button class="chip'+(active?' on':'')+'" data-'+key+'="'+id+'" aria-pressed="'+active+'">'+label+'</button>';
@@ -86,7 +111,7 @@ function buildMenu(){
   $('#opps').innerHTML=chip('o','random','Random',s.opp==='random')+Object.values(GANGS).filter(o=>o.id!==s.gang)
     .map(o=>chip('o',o.id,'<i style="--c:'+o.css+'"></i>'+o.name,o.id===s.opp)).join('');
   $('#diffs').innerHTML=Object.values(DIFFS).map(d=>chip('d',d.id,d.name,d.id===s.diff)).join('');
-  $('#diff-sub').textContent=APP.mode==='rush' ? '90 seconds. Hold the junction for 30 seconds in total to win.' : DIFFS[s.diff].sub;
+  $('#diff-sub').textContent=DIFFS[s.diff].sub;
 }
 function menuPanel(id){
   APP.panel=id;
@@ -107,7 +132,12 @@ function showRules(mode){
     const active=b.dataset.rules===mode;
     b.classList.toggle('on',active);b.setAttribute('aria-pressed', active);
   }
-  show('#easy-rules',mode==='king');show('#advanced-rules',mode!=='king');
+  const rules=PLAYBOOK[mode];
+  show('#easy-rules',!!rules); show('#advanced-rules',!rules);
+  if (rules) {
+    $('#easy-rules .lead-rule').textContent=mode==='ends'?'Outnumber them in the circle, then storm their shop.':rules.line+' '+rules.brief;
+    $('#match-rule').textContent=rules.rules;
+  }
 }
 function bindMenu(){
   document.addEventListener('click',e=>{
@@ -116,7 +146,7 @@ function bindMenu(){
     if(!G.running || G.paused || G.over){auInit();sfx('click',.45);}
     if (b.dataset.rules){showRules(b.dataset.rules);return;}
     if (b.matches('[data-help],[data-settings]')){
-      showRules((G.running ? G.king : APP.panel!=='select'||APP.mode==='king')?'king':'other');
+      showRules(G.running ? G.mode : APP.panel==='select' ? APP.mode : 'ends');
       priorFocus=b;
       const selector=b.hasAttribute('data-help')?'#guide':'#options';
       updateOptions();show(selector,true);$(selector+' .close').focus({preventScroll:true});return;
@@ -128,10 +158,9 @@ function bindMenu(){
       netStatus('');menuPanel('home');return;
     }
     const s=APP.sel;
-    if(b.id==='solo'||b.dataset.play) { APP.mode=b.dataset.play||'king'; menuPanel('select'); }
-    else if(b.id==='modes-button')menuPanel('modes');
+    if(b.id==='solo'||b.dataset.play) { APP.mode=b.dataset.play||'ends'; menuPanel('select'); }
+    else if(b.id==='modes-button'||b.hasAttribute('data-browse'))menuPanel('modes');
     else if(b.id==='locker-button'){openLocker();return;}
-    else if(b.id==='mode-war' || b.id==='mode-rush') { APP.mode=b.id==='mode-rush'?'rush':'war'; buildMenu(); }
     else if(b.id==='online') menuPanel('mp');
     else if(b.id==='go') {b.blur();startMatch();}
     else if(b.id==='screen'){
@@ -179,6 +208,7 @@ function bindMenu(){
     showLobby();
   });
   $('#end-home').addEventListener('click',()=>toMenu());
+  $('#switch-after').addEventListener('click',()=>{toMenu();menuPanel('modes');});
   $('#change').addEventListener('click',()=>toMenu(true));
   for(const key of Object.keys(APP.set)){
     const el=$('#set-'+key);
@@ -196,10 +226,10 @@ function setPaused(p){
   G.paused=p; show('#pause',p); APP.last=performance.now();
   resetPlayerInput(); NET.fire=false;
   $('#mp-pause-note').hidden=!NET.inMatch;
-  $('#pause-mode').textContent=NET.inMatch?'Online room '+NET.room:G.king?'King of the Ends':G.rush?'Junction Rush':'Turf War';
+  $('#pause-mode').textContent=MODE_NAMES[G.mode]+(NET.inMatch?'  /  '+NET.room:'');
   if(p){
     if(document.pointerLockElement)document.exitPointerLock();
-    $('#tip').textContent=G.king ? 'Outnumber them in the circle. Use Q to send them flying.' : pick(BANTER.tips);
+    $('#tip').textContent=PLAYBOOK[G.mode]?.tip||pick(BANTER.tips);
   }else {document.activeElement?.blur();requestLock();}
 }
 function toMenu(change=false){
@@ -225,7 +255,81 @@ function saveResult(won){
   } catch { /* storage unavailable */ }
   rec.wins+=won?1:0;rec.games++;rec.best=Math.max(rec.best,G.player.stats.kills);
   try{localStorage.setItem('rr-record',JSON.stringify(rec));}catch{}
-  $('#record').textContent='Local record   /   '+rec.wins+' wins in '+rec.games+'   /   Best match  '+rec.best+' KOs';
-  const mode=G.king?'King of the Ends':G.rush ? 'Rush  '+G.held[MT].toFixed(1)+'s  /  '+G.held[1-MT].toFixed(1)+'s' : 'Turf War';
-  $('#result-mode').textContent=mode+'  /  '+G.player.def.name;
+  $('#record').textContent='Local record   /   '+rec.wins+(rec.wins===1?' win in ':' wins in ')+rec.games+(rec.games===1?' game':' games')+'   /   Best match  '+rec.best+(rec.best===1?' KO':' KOs');
+  $('#result-mode').textContent=MODE_NAMES[G.mode]+'  /  '+G.player.def.name;
+}
+
+// Award each superlative to the highest recorded total. Never infer an
+// award from the fighter chosen or let an untrusted room name supply markup.
+function showHonours() {
+  const board=$('#honours');
+  board.replaceChildren();
+  const fields=[
+    ['Biggest menace','kills','KO','bolt'],
+    ['Absolute liability','deaths','knockdown','pin'],
+    ['Professional beggar','meals','takeaway','chicken'],
+    ['Local celebrity',G.king?'circle':'caps',G.king?'second on target':'block','royal'],
+    ['Heavy hitter','dmg','damage','layers']
+  ];
+  for(const [title,field,detail,icon] of fields){
+    const score=h=>Math.floor(h.stats[field]||0);
+    const hero=G.heroes.reduce((a,h)=>score(h)>score(a)?h:a);
+    const n=score(hero);
+    if(!n) continue;
+    const item=document.createElement('div');
+    item.innerHTML='<b><svg><use href="#'+icon+'"/></svg>'+title+'</b><strong></strong><span></span>';
+    item.querySelector('strong').textContent=hero===G.player?'You':hero.name;
+    item.querySelector('span').textContent=field==='circle'?n+'s on the objective':
+      n.toLocaleString('en-GB')+' '+detail+(n===1||field==='dmg'?'':'s');
+    board.appendChild(item);
+    if(board.children.length===3) break;
+  }
+  board.hidden=!board.children.length;
+}
+function renderResult(won,best,reward) {
+  const others=1-MT, st=G.player.stats, mode=G.mode;
+  const m=Math.floor(G.time/60), sec=Math.floor(G.time%60);
+  const score=points=>'Your crew  '+Math.floor(points[MT])+'  –  '+Math.floor(points[others])+'  Rivals';
+  const headlines={
+    ends: ['You run these ends','Moved out'],
+    trolley: ['Delivery complete','Run over'],
+    crown: ['Crown secured','Crown nicked'],
+    king: ['King of the Ends','Dethroned'],
+    war: ['You run these ends','You got moved out']
+  };
+  let line, objective=['Time on target', Math.floor(st.circle||0)+'s'];
+  if(mode==='ends') line=G.sudden?'Decided in sudden death at the junction.':
+    won?'Their shutters are down. The street is yours.':'They took your shop. Time to take it back.';
+  else if(mode==='trolley') {
+    line=G.sudden?'Decided in sudden death, 4 metres past halfway.':G.time>=180?(won?'The trolley finished in their half.':'The trolley finished in your half.'):
+      won?'Straight through their shutters. Keep the change.':'Straight through your shutters. That’ll cost you.';
+    objective[0]='With the trolley';
+  } else if(mode==='crown'){
+    line=score(G.route.deliveries)+(G.sudden?'  /  Sudden death':'');
+    objective=['Deliveries',st.caps||0];
+  } else if(mode==='king') {line=score(G.held);objective[0]='Time in circle';}
+  else {line=pick(won?BANTER.win:BANTER.lose);objective=['Blocks taken',st.caps];}
+  $('#end').className='sheet '+(won?'won':'lost');
+  $('#end-title').textContent=headlines[mode][won?0:1];
+  $('#end-sub').textContent=line;
+  const rows=[objective,['Knockouts',st.kills],['Knocked out',st.deaths],['Match time',m+':'+String(sec).padStart(2,'0')]];
+  if(!G.king) rows.push(['Damage',Math.round(st.dmg).toLocaleString('en-GB')],['Youts',st.youts],['Defences',st.built],['Wave',G.wave]);
+  $('#end-stats').innerHTML=rows.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('');
+  const portrait=Object.keys(HEROES).indexOf(best.def.id);
+  $('.star-art').style.setProperty('--pos',portrait%3*50+'% '+(portrait>2?100:0)+'%');
+  $('#mvp').textContent=best===G.player?'You':best.name;
+  $('#award').textContent=reward;
+  $('.podium').hidden=!reward;
+  if(reward){
+    const {xp}=lockerEntry(G.player.def.id), level=lockerLevel(xp);
+    const next=LOCKER_LEVELS[level], base=LOCKER_LEVELS[level-1];
+    $('.result-xp span').textContent=next?xp+' / '+next+' XP':'Full mastery';
+    $('.result-xp').style.setProperty('--progress',next?100*(xp-base)/(next-base)+'%':'100%');
+  }
+  showHonours();
+  $('#again').textContent=NET.role?'Back to the lobby':'Run it back';
+  $('#change').textContent=NET.role?'Leave the room':'Change fighter';
+  $('#switch-after').hidden=!!NET.role;
+  $('#end-home').hidden=!!NET.role;
+  $('#end').scrollTop=0;
 }

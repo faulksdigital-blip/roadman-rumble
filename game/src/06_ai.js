@@ -3,7 +3,7 @@
 // ============================================================================
 const GOLDEN_START = 360, GOLDEN_END = 420;
 function teamObjective(team) {
-  if (G.king || G.rush || G.zones[1]?.showdown) return 1;
+  if (G.king || G.zones[1]?.showdown) return 1;
   if (team === 0) { for (let i = 0; i < 3; i++) if (G.zones[i].owner !== 0) return i; return 'hq'; }
   for (let i = 2; i >= 0; i--) if (G.zones[i].owner !== 1) return i; return 'hq';
 }
@@ -134,16 +134,27 @@ const KING_BOT_RANGE = { mealdeal: 13, doris: 17, pullup: 9, arry: 25, shazza: 2
 // all three fighters chase the nearest human, and leave spawn areas alone.
 function kingBotTarget(u, ring, rookie) {
   let best = null, score = Infinity;
+  const snatch = G.mode === 'crown', king = G.mode === 'king';
   for (const e of G.heroes) {
     if (!e.alive || e.team === u.team || (rookie && e.human && G.time < 5)) continue;
     const fromRing = hyp(e.x - ring.x, e.z - ring.z);
-    if (fromRing > ring.r + 5) continue;
     const distance = hyp(e.x - u.x, e.z - u.z);
+    const carrying = snatch && e.id === G.route.carrier;
+    if (king) {
+      if (fromRing > ring.r + 5) continue;
+    } else {
+      // Protect the respawn exit. A runner can't use it to hide the crown.
+      if (!carrying && e.z * sideOf(e.team) > SHOP_Z + 7) continue;
+      if (fromRing > (snatch ? 16 : ring.r + 5) && distance > 9) continue;
+    }
     if (distance > Math.min(27, KING_THROWS[u.def.id].range) || (e.buffs.stealthT > 0 && distance > 6)) continue;
     if (u.blindT > 0 && distance > 6) continue;
-    let weight = distance + (fromRing > ring.r ? 9 : 0) - (u.ai.rival === e ? 2 : 0);
+    let weight = distance + (fromRing > (snatch ? 9 : ring.r) ? 9 : 0) - (u.ai.rival === e ? 2 : 0);
+    if (carrying) weight -= G.sudden ? 24 : 12;
+    // An escort peels off opponents between the carrier and the shop first.
+    if (snatch && (e.z - ring.z) * sideOf(u.team) < 0) weight -= 3;
     for (const mate of G.heroes) {
-      if (mate !== u && mate.alive && mate.team === u.team && mate.ai.rival === e) weight += e.human ? 16 : 6;
+      if (mate !== u && mate.alive && mate.team === u.team && mate.ai.rival === e) weight += carrying && G.casual ? 5 : e.human ? 16 : 6;
     }
     if (e.human) weight += rookie ? 10 : 2;
     if (weight < score && losClear(u.x, u.y + 1.3, u.z, e.x, e.y + e.h * .58, e.z)) {
@@ -153,21 +164,134 @@ function kingBotTarget(u, ring, rookie) {
   return best;
 }
 
+// The road narrows between the parked cars on the way to each shutter.
+// Keep runners in the carriageway on approach, then spread out on arrival.
+function streetRunTo(u, x, z, speed, dt, sprint, pace = 1) {
+  const distance = hyp(x - u.x, z - u.z);
+  if (distance < .46) { u.vx = u.vz = 0; return; }
+  const closeToDrop = G.mode === 'crown' && G.route.carrier < 0 && distance < 9;
+  if (!closeToDrop && (Math.abs(z) > 18 || Math.abs(u.z) > 18) && Math.abs(x) < 6) x = clamp(x, -3, 3);
+  if (Math.abs(u.x) > 3.3 && Math.abs(u.z) > 18 && Math.abs(x) < 3.5) {
+    // Use the gaps between parked vehicles if a knockback put us on the pavement.
+    const sign = Math.sign(u.z);
+    if (Math.abs(u.z) < 24) z = 19 * sign;
+    else if (Math.abs(u.z) < 33) z = 26.6 * sign;
+    else z = 39.9 * sign;
+  }
+  u.sprinting = sprint && distance > 5;
+  steer(u, x, z, speed * (u.sprinting ? 1.35 : pace), dt);
+}
+
+function crownRun(u, ring, speed, dt, rookie) {
+  const {carrier} = G.route, home = sideOf(u.team), ai = u.ai;
+  const lane = u.id % 3 - 1;
+  const runner = carrier < 0 ? null : G.heroes.find(h => h.id === carrier && h.alive);
+  if (runner === u) {
+    // A clear break is worth more than turning back for another KO.
+    streetRunTo(u, ai.holdX * 3, -home * SHOP_Z, speed, dt, true);
+    return;
+  }
+  const gap = hyp(ring.x - u.x, ring.z - u.z);
+  if (!runner) {
+    // Send one teammate for the loose crown. The others screen the approach
+    // instead of body-blocking the pickup. Let a nearby human lead the break.
+    const nearer = G.heroes.some(h => {
+      if (!h.alive || h.team !== u.team || h === u) return false;
+      const d = hyp(h.x - ring.x, h.z - ring.z);
+      if (h.human && d < gap + 4 && hyp(h.vx,h.vz) > 2 &&
+          (ring.x - h.x) * h.vx + (ring.z - h.z) * h.vz > d) return true;
+      return !h.human && (d < gap || (d === gap && h.id < u.id));
+    });
+    if(nearer && !lane && G.route.deliveries[u.team]<G.route.deliveries[1-u.team]){
+      streetRunTo(u,0,home*16,speed,dt,true);
+      return;
+    }
+    const opening = G.casual && G.time < (rookie ? 3.2 : 1.7);
+    const x = ring.x + (nearer ? (lane || Math.sign(ai.holdX)) * 3.1 : 0);
+    const z = ring.z - (nearer ? home * (lane ? 1 : 3) : 0);
+    streetRunTo(u, x, z, speed, dt, !opening && !nearer, rookie && opening ? .73 : 1);
+    return;
+  }
+  if (runner.team === u.team) {
+    const x = runner.x + (lane || Math.sign(ai.holdX)) * 2.7;
+    const z = runner.z - home * (lane ? 3.4 : -2.1);
+    streetRunTo(u, x, z, speed, dt, gap > 7);
+  } else {
+    // Cut the diagonal to the shop rather than following a faster carrier.
+    const ahead = (u.z - runner.z) * home;
+    // When behind, one defender protects the shutters rather than joining
+    // both chasers. The runner can bait them or wait for their escort.
+    if(lane===0 && G.route.deliveries[u.team]<G.route.deliveries[1-u.team]
+        && ahead>4 && ring.z*home<SHOP_Z-12){
+      streetRunTo(u,clamp(runner.x*.42,-2,2),home*(SHOP_Z-8),speed,dt,true);
+      return;
+    }
+    const lead = clamp((ahead > 0 ? 2.6 : 1.4) + gap * .22, 1.4, 8);
+    const z = home * Math.min(SHOP_Z, home * runner.z + lead);
+    const x = runner.x * clamp(1 - lead / Math.max(1, SHOP_Z - home * runner.z), 0, 1);
+    streetRunTo(u, x + lane * 1.4, z, speed, dt, gap > 11 || (ahead < -6 && !ai.rival));
+  }
+}
+
+function contestStreet(u, ring, speed, dt, dist, rookie) {
+  if (G.mode === 'crown') { crownRun(u, ring, speed, dt, rookie); return; }
+  const ai = u.ai, front = sideOf(u.team), cart = G.mode === 'trolley';
+  const siege = G.route.phase === 'shop';
+  const opening = G.time < 4;
+  let x = ai.holdX * ring.r, z = ai.holdZ * ring.r;
+  if (cart) {
+    // Keep one fighter ahead of the moving sound system and two on its flanks.
+    const lane = u.id % 3 - 1;
+    x = lane * 2.1 + ai.holdX * 1.7;
+    z = lane ? ai.holdZ * 5 : -front * 2.9;
+  } else if (siege) {
+    x = clamp(x, -2.85, 2.85);
+    z += front * .9;
+  }
+  const flank = ai.wide && !G.sudden && G.time % 15 < (G.intro ? 9 : 5);
+  if (flank && (!siege || G.route.attack !== u.team) && (!cart || (G.intro && G.time < 5))) {
+    // The relaxed rival's covering position follows the fight down the road.
+    x = (Math.floor(G.time / 15) % 2 ? 1 : -1) * (Math.abs(ring.z) < 9 ? .56 * ring.r : 2.8);
+    z = front * (ring.r + .12);
+  }
+  const outside = dist > ring.r * .85;
+  const sprint = !opening && outside && dist > ring.r + 5 && !ai.rival;
+  const pace = rookie && opening ? .71 : outside ? 1 : cart ? .84 : G.diff.id === 'soft' ? .52 : .75;
+  streetRunTo(u, ring.x + x, ring.z + z, speed, dt, sprint, pace);
+}
+
+function dodgeStreetVehicle(u) {
+  if (u.dodgeCd > 0 || !u.onGround || G.diff.id !== 'naughty') return;
+  for (const v of G.vehicles) {
+    if (v.team === u.team || v.hit.has(u.id) || v.vtype === 'bus') continue;
+    const x = u.x - v.x, z = u.z - v.z;
+    const gap = x*v.dx + z*v.dz, side = x*v.dz - z*v.dx;
+    if (gap > 3 && gap < 6 && Math.abs(side) < v.hitR + u.r) {
+      const dir = side >= 0 ? 1 : -1;
+      if (!probeStride(u, v.dz * dir, -v.dx * dir, 2)) streetDodge(u, v.dz * dir, -v.dx * dir);
+      return;
+    }
+  }
+}
+
 function updateKingBot(u, dt) {
   if (u.dash) return;
   if (u.stunT > 0) { u.vx = u.vz = 0; return; }
   const ring = G.zones[1], ai = u.ai, rookie = G.intro && u.team !== G.player.team;
   const soft = rookie || G.diff.id === 'soft';
+  // A rolling objective or sprinting runner needs a quicker response than
+  // a stationary circle. Keep relaxed damage and the opening grace period.
+  const chasing = G.casual && G.botTeam[u.team] && (G.mode === 'crown' || G.mode === 'trolley');
   const dx = ring.x - u.x, dz = ring.z - u.z, dist = hyp(dx,dz);
   ai.thinkT -= dt;
   if (ai.thinkT <= 0) {
     ai.thinkT = rnd(.19, .33);
     const target = kingBotTarget(u, ring, rookie);
-    if (target !== ai.rival) ai.react = soft ? .39 : .17;
+    if (target !== ai.rival) ai.react = chasing ? .24 : soft ? .39 : .17;
     // Damage can set ai.target immediately. Keep the role-based choice
     // independent so a new player's first hit doesn't draw the whole team.
     ai.rival = target;
-    const error = rookie ? .105 : (NET.inMatch || G.botTeam[u.team]) ? G.diff.botErr : .054;
+    const error = chasing ? .068 : rookie ? .105 : (NET.inMatch || G.botTeam[u.team]) ? G.diff.botErr : .054;
     ai.errX = rnd(-error, error);
     ai.errY = rnd(-error, error) * .54;
   }
@@ -188,6 +312,9 @@ function updateKingBot(u, dt) {
   u.sprinting = false;
   if (!soft && crossing > 4 && crossing < 22 && Math.abs(u.z - bus.z) < 2.7) {
     steer(u, u.x, bus.z + (u.z >= bus.z ? 4 : -4), speed, dt);
+  } else if (G.mode !== 'king') {
+    contestStreet(u, ring, speed, dt, dist, rookie);
+    dodgeStreetVehicle(u);
   } else if (ai.wide && G.time%15 < (G.intro?10:7)) {
     // Play off the outside shoulder. Two teammates still contest the ring.
     steer(u,(Math.floor(G.time/15)%2 ? 1 : -1)*6.7,front*10.4,speed*.87,dt);
@@ -205,7 +332,7 @@ function updateKingBot(u, dt) {
   }
   ai.abT -= dt; ai.react = Math.max(0, (ai.react || 0) - dt);
   const w = KING_THROWS[u.def.id];
-  if (!t) {
+  if (!t || u.sprinting) {
     if (hyp(u.vx,u.vz) > .5) u.yaw = angLerp(u.yaw, Math.atan2(u.vx,u.vz), Math.min(1, dt * 8));
     if (u.ammo < w.mag * .5) startReload(u);
     return;
@@ -214,14 +341,16 @@ function updateKingBot(u, dt) {
   const yaw = Math.atan2(x,z);
   u.yaw = angLerp(u.yaw, yaw, Math.min(1,dt * 8));
   if ((rookie && G.time < 5) || ai.react || Math.abs(angDiff(u.yaw,yaw)) > .32 || d > w.range) return;
-  const lead = d / w.speed * (soft ? .28 : .66);
+  const lead = d / w.speed * (chasing ? .52 : soft ? .28 : .66);
   const aim = aimAt(u, t.x + t.vx*lead + z*ai.errX, t.y + t.h*.58 + ai.errY*d, t.z + t.vz*lead - x*ai.errX);
   // Let the player try the special before the opening volley of knockbacks.
   if (u.cdQ <= 0 && ai.abT <= 0 && G.time > (rookie ? 10 : 4) + u.id % 4) {
     ai.abT = rnd(.45,1.05);
-    if (d < KING_BOT_RANGE[u.def.id] && castAbility(u,'q',aim)) return;
+    const dash = ['doris','mealdeal','dazza'].includes(u.def.id);
+    const leaveCarrier = G.mode === 'crown' && G.route.carrier === u.id && z * front > 0;
+    if (d < KING_BOT_RANGE[u.def.id] && !(dash && leaveCarrier) && castAbility(u,'q',aim)) return;
   }
-  if (u.fireCd <= 0 && tryFire(u,aim) && soft && Math.random() < .25) u.fireCd += .26;
+  if (u.fireCd <= 0 && tryFire(u,aim) && soft && Math.random() < (chasing ? .12 : .25)) u.fireCd += .26;
 }
 
 function botAbilities(u, t, d, aim) {
@@ -398,7 +527,7 @@ function commanderBuild(team) {
   let anchor = null;
   if (team === 1) { for (let i = 0; i < 3; i++) if (G.zones[i].owner === 1) { anchor = G.zones[i]; break; } }
   else { for (let i = 2; i >= 0; i--) if (G.zones[i].owner === 0) { anchor = G.zones[i]; break; } }
-  const az = G.rush ? sideOf(team) * 16 : anchor ? anchor.z : sideOf(team) * (W.spawnZ - 6);
+  const az = anchor ? anchor.z : sideOf(team) * (W.spawnZ - 6);
   const opts = TOWERS.filter((t) => t.cost <= G.money[team]); if (!opts.length) return;
   if (G.money[team] < 220 && Math.random() < 0.4) return; // sometimes save for the good stuff
   // Counter bunched waves, mix range and slow effects instead of covering
@@ -469,7 +598,7 @@ function updateZones(dt) {
     viewEv('banner', 'GOLDEN BLOCK', 'Take the junction to win. Healthier shop wins at 7:00.', '#ffcc67', 4, 'bell');
   }
   for (const z of G.zones) {
-    if ((G.rush || junction.showdown) && z.i !== 1) {
+    if (junction.showdown && z.i !== 1) {
       z.p0 = z.p1 = z.delta = 0; z.locked = true; paintFill(z);
       continue;
     }
@@ -489,7 +618,7 @@ function updateZones(dt) {
     if (delta !== 0) {
       const rally = z.rallyUntil > G.time && (delta > 0 ? 0 : 1) === z.rallyTeam;
       // An uncontested solo hero needs 10 seconds from neutral, 5 with backup.
-      z.prog = clamp(z.prog + delta * (rally ? 0.1 : 0.05) * (G.rush ? 1.8 : 1) * dt, -1, 1);
+      z.prog = clamp(z.prog + delta * (rally ? 0.1 : 0.05) * dt, -1, 1);
     }
     else if (p0 === 0 && p1 === 0) { const home = z.owner === 0 ? 1 : z.owner === 1 ? -1 : 0; z.prog += clamp(home - z.prog, -0.05 * dt, 0.05 * dt); }
     const prev = z.owner;
@@ -502,7 +631,6 @@ function updateZones(dt) {
     paintFill(z);
   }
   G.obj = [teamObjective(0), teamObjective(1)];
-  if (G.rush) { updateRush(dt, junction); return; }
   if (junction.showdown) {
     if (junction.owner !== -1) viewEv('end',junction.owner);
     else if (G.time >= GOLDEN_END) {
@@ -591,7 +719,7 @@ function spawnWave() {
 }
 function updateMatch(dt) {
   if (G.over) return;
-  G.waveT -= dt; if (G.waveT <= 0) { G.waveT = G.rush ? 17 : 24; spawnWave(); }
+  G.waveT -= dt; if (G.waveT <= 0) { G.waveT = 24; spawnWave(); }
   const own = [0, 0];
   for (const z of G.zones) if (z.owner >= 0) own[z.owner]++;
   for (let t = 0; t < 2; t++) { G.income[t] = (3 + own[t] * 2.5) * (t === 1 && G.botTeam[1] ? G.diff.income : 1); G.money[t] += G.income[t] * dt; }
@@ -599,7 +727,7 @@ function updateMatch(dt) {
   if (!G.lastOrders && G.time > 300) { G.lastOrders = true; viewEv('banner', 'LAST ORDERS', 'It\u2019s getting late. Holding more blocks now hurts twice as much.', '#ffd447', 4, 'bell', 'Last orders.'); }
   const lead = own[0] - own[1], loser = lead > 0 ? 1 : 0;
   G.bleed[0] = G.bleed[1] = 0;
-  if (!G.rush && lead !== 0 && !G.zones[1].showdown) {
+  if (lead !== 0 && !G.zones[1].showdown) {
     const rate = [0, 7, 13, 22][Math.abs(lead)] * (G.lastOrders ? 2 : 1), hq = G.hq[loser];
     G.bleed[loser] = rate; hq.hp -= rate * dt;
     if (G.bleedLead !== Math.sign(lead)) {

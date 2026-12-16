@@ -10,7 +10,7 @@ const IN = { keys: Object.create(null), fire: false, alt: false, locked: false, 
 function resetPlayerInput() {
   for (const key in IN.keys) IN.keys[key] = false;
   IN.fire = IN.alt = NET.fire = false; IN.mx = 0.5;
-  IN.jumpBuffer = IN.tap = IN.grace = 0;
+  IN.jumpBuffer = IN.tap = IN.grace = 0; IN.lastDirection='';
 }
 function resetPlayerView() {
   resetPlayerInput();
@@ -28,6 +28,29 @@ function resetPlayerView() {
 function requestLock() {
   try { const p = G.renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => { IN.fallback = true; }); }
   catch (e) { IN.fallback = true; }
+}
+// A second key-down after release starts a short, directional evade. It never
+// depends on frame rate and cannot be triggered by OS key repeat.
+function streetDodge(u,dx,dz) {
+  if(!G.king || !u.alive || u.dash || u.dodgeCd>0 || u.stunT>0 || !u.onGround || G.countdown>0)return false;
+  const len=hyp(dx,dz); if(!Number.isFinite(len)||len<.1)return false;
+  u.evadeX=dx/len; u.evadeZ=dz/len; u.dodgeCd=2.4; u.dodgeT=.17; u.evaded=false;
+  if(u.remote){u.forceT=.31; u.vx=u.vz=0;}
+  fxRing(u.x,u.z,.2,1.05,gangOf(u.team).color,.22);
+  fxSmoke(u.x,.27,u.z,6,0xcbd7ea,1.3,.3,.36,.17);
+  sfxAt('dodge',u.x,u.z,.75);
+  return true;
+}
+function dodgeTap(code,u){
+  const now=performance.now();
+  if(IN.lastDirection!==code || now-IN.lastTapAt>270) {
+    IN.lastDirection=code;IN.lastTapAt=now;return;
+  }
+  IN.lastDirection='';
+  const yaw=CAM.yaw+({KeyA:Math.PI/2,KeyD:-Math.PI/2,KeyS:Math.PI,KeyW:0})[code];
+  if(NET.role==='guest'){
+    NET.cnt.d++; NET.cnt.angle=yaw;
+  }else streetDodge(u,Math.sin(yaw),Math.cos(yaw));
 }
 function bindInput() {
   const canvas = G.renderer.domElement;
@@ -49,6 +72,7 @@ function bindInput() {
       hudHint(AU.musicOn ? 'Tunes on' : 'Tunes off'); return;
     }
     if (!u.alive || (G.king && G.countdown > 0)) return;
+    if(G.king && ['KeyW','KeyA','KeyS','KeyD'].includes(e.code))dodgeTap(e.code,u);
     if (G.king && !['Space','KeyC','KeyQ','KeyT'].includes(e.code)) return;
     switch (e.code) {
       case 'Space': IN.jumpBuffer = 0.14; break;

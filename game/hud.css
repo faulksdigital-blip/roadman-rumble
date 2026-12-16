@@ -216,12 +216,11 @@
 #k-clock span{font:800 .85em/1 var(--body);letter-spacing:.084em}
 #hud.k-double #k-clock{background:#ffce50}
 #k-order{
-  --c:#fff;top:calc(var(--edge) + 4.7em);display:flex;align-items:center;gap:.7em;padding:.29em 1.35em .37em;
+  --c:#fff;top:calc(var(--edge) + 4.7em);display:flex;align-items:center;gap:.61em;padding:.29em 1.35em .37em;
   background:linear-gradient(90deg,transparent,#09101ade 15% 85%,transparent);color:var(--c)
 }
 #k-order b{font:400 1.4em/1.2 var(--display);letter-spacing:.036em;transform:skewX(-6deg)}
 #k-order span{font:800 1.08em/1 var(--body);letter-spacing:.04em;color:var(--paper)}
-#k-order i{width:1em;height:1em;background:var(--mine);clip-path:polygon(50% 0,100% 100%,50% 77%,0 100%)}
 #k-count{
   top:40%;display:grid;justify-items:center;gap:.68em;translate:-50% -50%;
   filter:drop-shadow(0 .35em .65em #0009)
@@ -270,7 +269,6 @@
 #hud #k-ko{top:58%;font-size:2.24em;letter-spacing:.04em}
 #hud #k-reload{top:55%;font-weight:800;letter-spacing:.07em;text-shadow:0 .1em .2em #000}
 #hud.k-active #feed{top:var(--edge);max-width:25vw}
-#hud.k-active #banner{top:calc(var(--edge) + 4.6em);max-width:70vw}
 #hud.k-active #hint{bottom:calc(var(--edge) + 6.5em)}
 #hud.k-active.r-dead #k-power{opacity:.54}
 @media (max-width:880px){
@@ -287,4 +285,70 @@
   #k-count{top:43%}
   #k-count b{font-size:4.8em}
   #k-count span{font-size:1.28em}
+}
+
+/* Moving objectives. Keep the clock in the centre as the match changes phase. */
+#hud.k-active:not([data-mode="king"]) #k-score .k-side{width:11.45em;padding:0 .76em}
+#hud.k-active:not([data-mode="king"]) #k-score .k-side span{font-size:1em;line-height:1.04;letter-spacing:.055em;max-width:5.5em;white-space:normal}
+#hud.k-active:not([data-mode="king"]) #k-score #k-them span{text-align:right}
+#hud.k-active:not([data-mode="king"]) #k-score .k-side b{font-size:2.02em}
+#hud.k-active:not([data-mode="king"]) #k-score .k-side i{height:.34em}
+#hud.k-active:not([data-mode="king"]) #k-score .winning::before{content:"";position:absolute;inset:auto 0 0;height:.34em;background:#0a101929}
+#k-score .k-jewels,#k-track{display:none}
+#hud.k-active:is([data-mode="trolley"],[data-mode="crown"]) #k-score .k-side::before{display:none}
+#hud.k-active[data-mode="crown"] #k-score .k-jewels{
+  display:flex;align-items:center;gap:.21em;order:1;transform:skewX(9deg)
+}
+#hud.k-active[data-mode="crown"] #k-score .k-side b{order:2}
+#hud.k-active[data-mode="crown"] #k-score .k-jewels svg{width:1.3em;height:1.16em;opacity:.48;stroke-width:1.75}
+#hud.k-active[data-mode="crown"] #k-score .k-jewels svg.banked{opacity:1;fill:currentColor}
+#hud.k-active[data-mode="trolley"] #k-track{
+  position:absolute;left:.4em;right:.4em;bottom:-1.13em;height:.75em;display:flex;align-items:center;
+  justify-content:space-between;background:#080f18;box-shadow:0 0 0 1px #ffffff4f
+}
+#k-track::before{
+  content:"";position:absolute;height:.18em;left:.3em;right:.3em;
+  background:repeating-linear-gradient(90deg,#e0e8f388 0 .4em,transparent .4em .62em)
+}
+#k-track i{background:var(--mine);width:.55em;height:100%;position:relative}
+#k-track i:nth-child(2){background:#ece8de;width:.18em}
+#k-track i:nth-child(3){background:var(--theirs)}
+#k-track div{
+  position:absolute;translate:-50% 0;display:grid;place-items:center;width:2.02em;height:1.72em;
+  background:var(--push);color:#10171b;transform:skewX(-8deg);box-shadow:0 0 0 .14em #0a1019;
+  transition:left 80ms linear
+}
+#k-track div svg{width:1.42em;height:1.42em;stroke-width:2.2;transform:skewX(8deg)}
+#hud.k-active[data-mode="trolley"] #k-order{top:calc(var(--edge) + 6.2em)}
+#hud.k-active #k-order i{
+  width:1.34em;height:1.4em;background:var(--mine);
+  clip-path:polygon(50% 0,100% 92%,50% 68%,0 92%)
+}
+#hud.k-active #k-order span{padding-left:.58em;border-left:1px solid #ffffff75;letter-spacing:.06em}
+#hud.k-active #banner{
+  top:auto;bottom:calc(var(--edge) + 5.9em);width:max-content;max-width:64vw;padding:.42em 2.4em .54em;
+  background:linear-gradient(90deg,transparent,#06101ad9 12% 88%,transparent)
+}
+#hud.k-active #banner b{font-size:1.52em;letter-spacing:.045em}
+#hud.k-active #banner span{margin-top:.15em;font-size:1.06em;font-weight:600}
+#hud.k-active:has(#banner.show) #hint{display:none}
+#hud.k-active #k-dodge{
+  position:absolute;right:var(--edge);bottom:calc(var(--edge) + 5.04em);display:flex;gap:.45em;align-items:center;
+  padding:.43em .92em .52em;background:#09121ae6;transform:skewX(-7deg);font-weight:700;letter-spacing:.05em
+}
+#k-dodge span{font-size:.9em}
+#k-dodge i{position:absolute;bottom:0;left:0;width:100%;height:.18em;background:var(--mine);transform-origin:left}
+#k-dodge svg{color:var(--mine)}
+@media(max-width:900px){
+  #hud.k-active #feed{max-width:calc(48vw - 15em)}
+  #hud.k-active #banner{max-width:52vw}
+  #hud.k-active #k-dodge{max-width:11em}
+  #hud.k-active #k-dodge span{font-size:.84em}
+  #hud.k-active:has(#banner.show) #k-teach{display:none}
+}
+@media(max-width:620px),(max-height:460px){
+  #hud.k-active #k-dodge{display:none}
+  #hud.k-active #banner{max-width:85vw;bottom:calc(var(--edge) + 5em)}
+  #hud.k-active #banner b{font-size:1.28em}
+  #hud.k-active #k-score{font-size:min(1em,3.15vw)}
 }

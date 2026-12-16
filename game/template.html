@@ -59,11 +59,158 @@
   <symbol id="muteIcon" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2ZM16 9l6 6m0-6-6 6"/></symbol>
   <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 1 3 14h8l-1 9 11-13h-8z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="royal" viewBox="0 0 24 24"><path d="m2 5 5 5 5-7 5 7 5-5-2 13H4Z" fill="currentColor" stroke="none"/><path d="M5 21h14"/></symbol>
+  <symbol id="chicken" viewBox="0 0 24 24"><path d="M8 18Q4 13 10 7q8-8 11 1t-13 10Zm-1-1-2 1c-4-1-3 4 0 3 2 3 5-1 3-2l2-2"/></symbol>
   <symbol id="hanger" viewBox="0 0 24 24"><path d="M8.8 6a3.2 3.2 0 1 1 4.1 3c-.7.2-.9.8-.9 1.5v1L2 18v2h20v-2l-10-6.5"/></symbol>
   <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
   <symbol id="book" viewBox="0 0 24 24"><path d="M2 4q5-2 10 1 5-3 10-1v16q-5-2-10 1-5-3-10-1zM12 5v16"/></symbol>
   <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
   <symbol id="closeIcon" viewBox="0 0 24 24"><path d="M4 4l16 16M4 20 20 4"/></symbol>
+  <!-- The five spot-ink prints share a press texture, paper and register. -->
+  <pattern id="dot-print" patternUnits="userSpaceOnUse" width="4.8" height="4.8" patternTransform="rotate(24)"><circle cx="2" cy="2" r="1.15" fill="#061016"/></pattern>
+  <pattern id="shutter-print" patternUnits="userSpaceOnUse" width="4" height="4">
+    <path d="M0 1h4" stroke="currentColor" stroke-width="1.45"/>
+  </pattern>
+  <pattern id="windows-print" patternUnits="userSpaceOnUse" width="16" height="11">
+    <path fill="currentColor" d="M1 1h6v6H1zM9 1h4v6H9Z"/>
+    <path fill="#fbf6e9" d="M4 1h3v3H4z"/>
+  </pattern>
+  <g id="ink-frame" fill="#07141b" stroke="none">
+    <path fill="url(#dot-print)" d="M-10 9 204-8l12 177L19 184l33-42-64 14 24-38L0 90l47-22-57-26Z" opacity=".55"/>
+    <path d="m-5 151 50-12-49 4v-7l26-6-27 1L-8 99l5 10 6-2-4-6 24 6-18-7-4-19 7-3-15-9 1-24 30 38-14-7 8 11 36 19 20 32-30 6 13-1-16 12 36-3-19-3 67-9 22 9-7-8 57-20-26 5 34-20-4 18 16-6-3 87-229 6Z"/>
+    <path d="m206 146-72 24 42-8-100 21 94-13-29 8 70-5M-4-2l88 1-81 8L-7 24Z"/>
+    <path d="m134 44 64-33-44 27 48-16-1 4-48 19 64-19 7 15-62 13 47-2v9l-67-2Z"/>
+    <path d="M28 59v-8h-6v-5h-1v5h-7v13l-4 1-9-7L0 96h35l-2-36zm166 1v-7h-4v7h-3V38h-2v24l-10 3v8h-6v45l30 1V60Z"/>
+    <path d="M1 18q47 56 147 12Q186 11 210 0M-10 19q88 84 223-12M-7 22q96 59 222-25" fill="none" stroke="#07141b" stroke-width=".98"/>
+    <path fill="currentColor" d="m-4 163 70-7-28 6 6 .8-34 3 24 .5-36 17zm167.5-13 42-18-4 3-1 7-41 10 33-15zm12-71h3v3h-3zm6-3h3v4h-3zM17 53h3v3h-3zm-1 8h4v4h-4zm8 7h3v4h-3z"/>
+    <circle cx="152" cy="158" r="1.4" fill="currentColor"/><circle cx="158" cy="157" r=".85" fill="currentColor"/>
+  </g>
+  <g id="ink-flare" fill="#fbf6ea" stroke="none"><path d="M0-13 1.7-2 11 0 1.4 1.6 0 12-1.3 2-11 0-2-1.5Z"/></g>
+  <symbol id="poster-ends" viewBox="0 0 200 184">
+    <use href="#ink-frame"/>
+    <g transform="rotate(-6 100 100)" fill="#07141b">
+      <path d="M82 54V20h14v-6h12v6h8v38Z"/>
+      <path d="M86 25h11v32H86z" fill="url(#shutter-print)"/>
+      <path d="M112 26V12M104 17 132 9m-29 12 29-8m-4-9 3 12m-9-10 3 12" fill="none" stroke="#07141b" stroke-width="1.6"/>
+      <path d="m10 64 143-34 34 27-2 29-12 55-33 15-119-5Z" stroke="#fbf6ea" stroke-width="3"/>
+      <path fill="currentColor" d="M14 66 151 35l-3 36L18 89Z"/>
+      <g transform="matrix(1 -.19 0 1 21 69)" stroke="none" fill="#07141b">
+        <text textLength="98" lengthAdjust="spacingAndGlyphs" y="18" style="font:25px 'Anton',Impact,sans-serif">CHICKEN</text>
+        <path d="M106 18V4q2-3 6 1 1-7 5-3 6-3 6 4l-2 12Z"/>
+        <path fill="#fbf6ea" d="m107 9 17-1-1 3h-15zm4 5h8v2h-8z"/>
+      </g>
+      <path d="m153 39 29 21-2 18-28-8Z" fill="url(#shutter-print)"/>
+      <path d="m19 95-8 17 140-9-4-25Z" fill="#faf5eb"/>
+      <path d="m31 93 12-2-4 19-14 1zm26-3 14-2-2 19-15 1zm28-4 14-2 2 22-17 1zm29-3 15-2 6 23-17 1Z" fill="currentColor"/>
+      <path d="m30 93-5 17m17-18-4 17m19-19-4 19m19-21-3 18m16-20-1 21m16-22 1 21m12-22 4 19m11-20 6 21" fill="none" stroke="#07141b" stroke-width="3"/>
+      <path d="m25 118 75-5v35l-75 1Z" fill="url(#shutter-print)"/>
+      <path d="m53 113-4 41h9l2-40zm12 8 6-8h5l-9 8Z"/>
+      <path fill="currentColor" d="m108 112 30-1-5 40-25 2zM155 83l22 5-9 48-19 11Z"/>
+      <path d="m111 114 25-2-7 10 6-4-5 33h-19Z"/>
+      <path fill="#faf5eb" d="m114 124 15-3-1 7-14 2z"/>
+      <path d="m158 89 10 2-12 25h14l-21 22 6-15-6 1Z"/>
+      <path d="m0 158 123 4-96 1zm70 12 106-17-40 14 49-6-51 14 1-4Z" fill="currentColor"/>
+    </g>
+    <use href="#ink-flare" x="148" y="24"/>
+  </symbol>
+  <g id="cart-wheel" stroke="#07141b" stroke-width="3" fill="#fbf6ea">
+    <circle r="11"/><circle r="5.5" fill="currentColor"/>
+    <path d="M-6-13 2 0" stroke-width="5"/>
+  </g>
+  <symbol id="poster-trolley" viewBox="0 0 200 184">
+    <use href="#ink-frame"/>
+    <g fill="#07141b" transform="rotate(-10 98 88)">
+      <path d="M6 52h53v8H12zm3 18h25v4H14zM1 83h39v5H4zm0 20h43v7H7zm-4 21h62v4H1zm12 8h55v2H19z"/>
+      <path d="m53 35-6-25 13 20 6-28 4 27 15-14-8 20"/>
+      <path d="m116 70 20-45 9 2-4-12 31 2-16 25 18-3-39 44Z"/>
+      <path d="m136 55 12-20 6-8-2 12 8-1Z" fill="#fbf6ea"/>
+      <g transform="rotate(8 106 62)">
+        <path d="M78 21h49v73H78Z" stroke="#fbf6ea" stroke-width="3"/>
+        <circle cx="103" cy="40" r="12" fill="currentColor"/><circle cx="103" cy="40" r="7"/>
+        <circle cx="103" cy="75" r="17" fill="#fbf6ea"/><circle cx="103" cy="75" r="12"/>
+      </g>
+      <g transform="rotate(-14 59 65)">
+        <path d="M42 32h45v64H42Z" stroke="#fbf6ea" stroke-width="3"/>
+        <circle cx="64" cy="46" r="8" fill="currentColor"/><circle cx="64" cy="46" r="4"/>
+        <circle cx="64" cy="74" r="17" fill="#fbf6ea"/><circle cx="64" cy="74" r="13"/><circle cx="64" cy="74" r="6" fill="currentColor"/>
+      </g>
+      <path d="m134 87 15-30 14 2 9 9-10 15Z" stroke="#fbf6ea" stroke-width="2"/>
+      <path d="m145 80 12-15 5 2-4 7 6-1-14 11Z" fill="currentColor"/>
+      <path d="M14 52h19l22 69 98 3 23-47-137-5" fill="#07141b" stroke="#fbf6ea" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M15 52h19l21 69 98 3 23-47-137-5" fill="none" stroke="#07141b" stroke-width="6"/>
+      <path d="M47 80 164 84l-15 33-94-4Z" fill="currentColor"/>
+      <path d="m62 79 6 37m11-36 4 39m11-38v38m17-39-2 38m19-36-6 40m22-41-10 38M48 96l112 3" stroke="#07141b" stroke-width="5" fill="none"/>
+      <path stroke="#fbf6ea" stroke-width="5" d="M78 126 60 140h95" fill="none"/>
+      <use href="#cart-wheel" x="68" y="152"/><use href="#cart-wheel" x="146" y="152"/>
+      <path fill="currentColor" d="M4 149h48l-10 3H3zm9 10h35l-10 2H5zm4 11 48-4-11 6H0Z"/>
+    </g>
+    <use href="#ink-flare" x="166" y="47"/>
+  </symbol>
+  <symbol id="poster-crown" viewBox="0 0 200 184">
+    <use href="#ink-frame"/>
+    <g transform="rotate(11 100 89)" fill="#07141b">
+      <path fill="#fbf6ea" d="m40 103-11-35-3 19-21-29 16 52 18-6zm93-30 4-47 12 12 9-21v61ZM81 54 57 21l-6 37Z"/>
+      <path d="m28 58 40 23 31-57 38 55 37-30-19 85H49Z" stroke="#07141b" stroke-width="9" stroke-linejoin="round"/>
+      <path d="m28 58 40 23 31-57 38 55 37-30-19 85H49Z" stroke="#fbf6ea" stroke-width="4" stroke-linejoin="round"/>
+      <path fill="currentColor" d="m37 71 25 18-6 25 10-17 34-58 39 50 25-25-13 49-98 5Z"/>
+      <path d="m55 89-10-8 14 34 5-30zm45-46 20 61-17-1 3 12 37-2-8-26z"/>
+      <path d="M47 120q50-8 110-7v20q-62-5-105 5Z" fill="currentColor" stroke="#07141b" stroke-width="4"/>
+      <path fill="#fbf6ea" d="m51 125 53-7-41 8-10 4Zm94-8 7 1-2 10-5-1Z"/>
+      <path stroke="#fbf6ea" stroke-width="4" d="M84 90 100 67l17 20-14 22Z"/>
+      <path d="m96 89 5-10 6 7-5 11Z" fill="currentColor"/>
+      <circle cx="99" cy="23" r="9"/><circle cx="25" cy="55" r="8"/><circle cx="177" cy="46" r="8"/>
+      <circle cx="79" cy="125" r="3"/><circle cx="127" cy="121" r="3"/>
+      <path d="m23 158 53-16-3 6 58-9-7 6 37-1-38 6 6-4-70 10 7-5Z" fill="currentColor"/>
+    </g>
+    <use href="#ink-flare" x="112" y="23"/>
+    <use href="#ink-flare" x="165" y="118"/>
+    <use href="#ink-flare" x="36" y="87"/>
+  </symbol>
+  <symbol id="poster-king" viewBox="0 0 200 184">
+    <use href="#ink-frame"/>
+    <g fill="#07141b" transform="rotate(-11 98 89)">
+      <path d="m65 117-29-24 20 4-31-60 31 24-1-27 13 13 2 66zm70-69 20-24-5 27 31-27-21 41 17-7-31 37Z"/>
+      <ellipse cx="103" cy="131" rx="86" ry="27"/>
+      <ellipse cx="103" cy="131" rx="81" ry="19" fill="currentColor"/>
+      <ellipse cx="105" cy="133" rx="75" ry="14"/>
+      <path d="m73 150 7-43-20-21-6-38 15-6 6 4-2-10 19-7 7 3 4-6 17-1 18 10 6 30-4 29-11 14 11 45Z" stroke="#faf5eb" stroke-width="4"/>
+      <path d="m62 54 9-4 3 25-8 1zm17-10 10-7 7 27-10 8zm24-10 11-2 2 27-10 4zm20 3 10 4 4 19-10-2z" fill="currentColor"/>
+      <path d="m116 62-23 12 4 10 17-4-9 20 19-7 13-25Z" stroke="#fbf6ea" stroke-width="3"/>
+      <path d="m90 106 15 2-11 27h-8zm26 0 8-6-1 20Z" fill="currentColor"/>
+      <path d="m36 124 14-4 9 3 10-7 2 7-20 5zm-5 4 26-6 1 5-26 5Zm41 13 96-6-48 7 38-1-19 5-59 3-14-3Z" fill="#fbf6ea"/>
+      <path d="m4 165 106-4-24 5 91-1-105 6 15-5-63 6Z" fill="currentColor"/>
+    </g>
+    <use href="#ink-flare" x="67" y="49"/>
+    <use href="#ink-flare" x="163" y="105"/>
+  </symbol>
+  <symbol id="poster-war" viewBox="0 0 200 184">
+    <use href="#ink-frame"/>
+    <g fill="#07141b">
+      <g transform="matrix(1 -.23 0 1 9 55)">
+        <path d="M0 0h49l21 16v85H0Z"/>
+        <path fill="url(#windows-print)" d="M4 6h42v82H4z"/>
+        <path d="M6-1v-18M6-9h19M21-15v12M62 24v43" stroke="#07141b" stroke-width="2"/>
+      </g>
+      <g transform="matrix(1 .25 0 1 137 38)">
+        <path d="M0 0h51v102h-80V20Z"/>
+        <path fill="url(#windows-print)" d="M4 6h45v89H4z"/>
+        <path d="M27 0v-20M24-13h19M40-17v8" stroke="#07141b" stroke-width="2"/>
+      </g>
+      <path d="M52 117V33l51-16 30 19v82Z" stroke="#faf5eb" stroke-width="2.8"/>
+      <path fill="url(#windows-print)" transform="matrix(1 -.3 0 1 57 40)" d="M0 0h45v96H0z"/>
+      <path d="m112 30 9 5v79h-9Z" fill="url(#shutter-print)"/>
+      <path d="M95 22V7h-9v17m-9-5V7m-9 6 16-4M69 9l4 9" stroke="#07141b" stroke-width="2"/>
+      <g transform="rotate(-9 99 108)">
+        <path d="m5 103 40-40 40 40-40 40zM110 103l40-40 40 40-40 40z" stroke="#fbf6ea" stroke-width="3"/>
+        <path d="m50 103 48-48 48 48-48 48Z" fill="#fbf6ea" stroke="#07141b" stroke-width="6"/>
+        <g style="font:32px 'Anton',Impact,sans-serif" text-anchor="middle">
+          <text x="42" y="116" fill="currentColor">A</text><text x="98" y="120" font-size="44">B</text><text x="154" y="116" fill="currentColor">C</text>
+        </g>
+      </g>
+      <path d="M-8 153q93 19 218-33M-4 166q98 6 212-42" stroke="currentColor" stroke-width="2" fill="none"/>
+      <path d="m89 141 16 15 12-18 2 4-10 14 16 7-4 2-16-6-8 12-3-1 7-12z" fill="currentColor"/>
+    </g>
+    <use href="#ink-flare" x="135" y="77"/>
+  </symbol>
   <filter id="roughInk" x="0" y="0" width="100%" height="100%">
     <feTurbulence type="fractalNoise" baseFrequency=".42 .63" numOctaves="3" stitchTiles="stitch" result="specks"/>
     <feColorMatrix in="specks" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  9 0 0 0 -2.22" result="cut"/>
@@ -90,11 +237,11 @@
         </svg>
       </div>
       <nav class="main-actions" aria-label="Play">
-        <button id="solo" class="action primary"><svg><use href="#soloIcon"/></svg>Play now<svg><use href="#forward"/></svg></button>
+        <button id="solo" class="action primary"><svg><use href="#soloIcon"/></svg>Play now<span class="default-mode">Take the Ends</span><svg><use href="#forward"/></svg></button>
         <button id="online" class="action"><svg><use href="#mate"/></svg>Play with mates<svg><use href="#forward"/></svg></button>
-        <button id="locker-button" class="action"><svg><use href="#hanger"/></svg>Locker<svg><use href="#forward"/></svg></button>
+        <button id="modes-button" class="action"><svg><use href="#layers"/></svg>Choose mode<svg><use href="#forward"/></svg></button>
         <div class="shortcuts">
-          <button id="modes-button" class="guide-link"><svg><use href="#layers"/></svg>Other modes</button>
+          <button id="locker-button" class="guide-link"><svg><use href="#hanger"/></svg>Locker</button>
           <button class="guide-link" data-help><svg><use href="#book"/></svg>How to play</button>
         </div>
       </nav>
@@ -105,20 +252,63 @@
     <button data-back class="back"><svg><use href="#back"/></svg> Main menu</button>
     <div class="mode-list">
       <h1>Pick a mode</h1>
-      <button class="mode-row" data-play="king"><svg><use href="#royal"/></svg><span><b>King of the Ends</b>Outnumber the other crew in the circle. First to 30.</span><svg><use href="#forward"/></svg></button>
-      <button class="mode-row" data-play="rush"><svg><use href="#bolt"/></svg><span><b>Junction Rush</b>Capture the junction, build defences and hold it for 30 seconds.</span><svg><use href="#forward"/></svg></button>
-      <button class="mode-row" data-play="war"><svg><use href="#layers"/></svg><span><b>Turf War</b>Lead your crew across three blocks and shut down the rival shop.</span><svg><use href="#forward"/></svg></button>
+      <div class="flyer-wall">
+        <button class="mode-row" data-play="ends">
+          <svg class="print" aria-hidden="true" viewBox="0 0 200 184"><use href="#poster-ends"/></svg>
+          <span class="flyer-copy">
+            <span class="flyer-tag">Main event</span>
+            <b>Take the Ends</b>
+            <span class="flyer-desc">Take the junction. Keep control at their shop to win.</span>
+          </span>
+          <span class="flyer-go">Pick fighter <svg><use href="#forward"/></svg></span>
+        </button>
+        <button class="mode-row" data-play="trolley">
+          <svg class="print" aria-hidden="true" viewBox="0 0 200 184"><use href="#poster-trolley"/></svg>
+          <span class="flyer-copy">
+            <span class="flyer-tag">Escort</span>
+            <b>Push the Trolley</b>
+            <span class="flyer-desc">Outnumber them at the trolley. Roll it through their shutters.</span>
+          </span>
+          <span class="flyer-go">Pick fighter <svg><use href="#forward"/></svg></span>
+        </button>
+        <button class="mode-row" data-play="crown">
+          <svg class="print" aria-hidden="true" viewBox="0 0 200 184"><use href="#poster-crown"/></svg>
+          <span class="flyer-copy">
+            <span class="flyer-tag">Relay</span>
+            <b>Snatch the Crown</b>
+            <span class="flyer-desc">Grab the crown and run it to their shop. First to three.</span>
+          </span>
+          <span class="flyer-go">Pick fighter <svg><use href="#forward"/></svg></span>
+        </button>
+        <button class="mode-row" data-play="king">
+          <svg class="print" aria-hidden="true" viewBox="0 0 200 184"><use href="#poster-king"/></svg>
+          <span class="flyer-copy">
+            <span class="flyer-tag">Quick play</span>
+            <b>King of the Ends</b>
+            <span class="flyer-desc">One circle. One point a second for the bigger crew. First to 30.</span>
+          </span>
+          <span class="flyer-go">Pick fighter <svg><use href="#forward"/></svg></span>
+        </button>
+        <button class="mode-row" data-play="war">
+          <svg class="print" aria-hidden="true" viewBox="0 0 200 184"><use href="#poster-war"/></svg>
+          <span class="flyer-copy">
+            <span class="flyer-tag">Strategy</span>
+            <b>Turf War</b>
+            <span class="flyer-desc">Build defences, take three blocks and shut down the rival shop.</span>
+          </span>
+          <span class="flyer-go">Pick fighter <svg><use href="#forward"/></svg></span>
+        </button>
+      </div>
     </div>
   </section>
   <section id="select" class="screen" hidden>
     <button data-back class="back"><svg><use href="#back"/></svg> Main menu</button>
     <div class="draft">
       <div class="lineup">
-        <div class="eyebrow quick-mode"><svg><use href="#royal"/></svg>King of the Ends <i></i> 3 v 3</div>
-        <div class="eyebrow solo-rules"><button id="mode-war">Turf War</button><i></i><button id="mode-rush">Junction Rush</button></div>
+        <div class="eyebrow current-mode"><button data-browse><svg><use href="#layers"/></svg><span id="draft-mode"></span><i></i><span id="draft-size"></span><span class="switch-label">Change</span></button></div>
         <h1>Pick your fighter</h1>
         <div id="heroes"></div>
-        <p class="win-rule"><b>Get in the circle. Knock them out.</b>Outnumber the other crew to score. First to 30 wins.</p>
+        <p class="win-rule"><b></b><span></span></p>
         <h3>Opposition</h3><div class="chips" id="opps"></div>
         <h3>Difficulty</h3><div class="chips" id="diffs"></div>
         <p id="diff-sub"></p>
@@ -160,7 +350,13 @@
       <div class="chips" id="lb-g1"></div></div>
       <div class="lobby-rules">
         <div><h3 class="lb-h">Mode</h3>
-        <div class="chips" id="lb-mode"><button class="chip" data-mode="king">King of the Ends</button><button class="chip" data-mode="war">Turf War</button><button class="chip" data-mode="rush">Junction Rush</button></div></div>
+        <div class="chips" id="lb-mode">
+          <button class="chip" data-mode="ends">Take the Ends</button>
+          <button class="chip" data-mode="trolley">Push the Trolley</button>
+          <button class="chip" data-mode="crown">Snatch the Crown</button>
+          <button class="chip" data-mode="king">King of the Ends</button>
+          <button class="chip" data-mode="war">Turf War</button>
+        </div></div>
         <div><h3 class="lb-h">Bot difficulty</h3><div class="chips" id="lb-diff"></div></div>
       </div>
     </div>
@@ -191,7 +387,7 @@
    <div class="opts">
     <label>Master volume <output id="vol-label"></output><input type="range" id="set-master" min="0" max="1" step=".05"></label>
     <label>Mouse sensitivity <output id="sens-label"></output><input type="range" id="set-sens" min=".3" max="2.5" step=".05"></label>
-    <label>King solo difficulty<select id="set-rivals"><option value="soft">Easy going</option><option value="proper">Standard</option><option value="naughty">Proper naughty</option></select></label>
+    <label>Arcade solo difficulty<select id="set-rivals"><option value="soft">Easy going</option><option value="proper">Standard</option><option value="naughty">Proper naughty</option></select></label>
     <label>Graphics quality<select id="set-quality"><option value="auto">Adaptive</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
     <label>Dynamic shadows<input type="checkbox" id="set-shadows"></label>
     <label>Camera shake<input type="checkbox" id="set-shake"></label>
@@ -206,9 +402,16 @@
  <div class="panel wide">
    <button class="tool close" aria-label="Close guide"><svg><use href="#closeIcon"/></svg></button>
    <h2 id="guide-title">How to play</h2>
-   <div class="guide-tabs chips"><button class="chip" data-rules="king">King of the Ends</button><button class="chip" data-rules="other">Other modes</button></div>
+   <div class="guide-tabs chips">
+     <button class="chip" data-rules="ends">Take the Ends</button>
+     <button class="chip" data-rules="trolley">Push the Trolley</button>
+     <button class="chip" data-rules="crown">Snatch the Crown</button>
+     <button class="chip" data-rules="king">King of the Ends</button>
+     <button class="chip" data-rules="war">Turf War</button>
+   </div>
    <div id="easy-rules">
-     <p class="lead-rule">Outnumber the red crew in the circle to score a point every second. First to 30 wins.</p>
+     <p class="lead-rule"></p>
+     <p id="match-rule"></p>
      <dl class="keys">
        <div><dt><kbd>W A S D</kbd></dt><dd>Move</dd></div>
        <div><dt><kbd>Mouse</kbd></dt><dd>Look and aim</dd></div>
@@ -216,12 +419,13 @@
        <div><dt><kbd>Q</kbd></dt><dd>Special move</dd></div>
        <div><dt><kbd>Shift</kbd></dt><dd>Sprint</dd></div>
        <div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
+       <div><dt><kbd>W W</kbd></dt><dd>Double tap any direction to dodge</dd></div>
+       <div><dt><kbd>T</kbd></dt><dd>Taunt</dd></div>
      </dl>
-     <p>Neither crew scores while the circle is tied. Knock rivals out of the ring to take the lead. The last 15 seconds count double. Highest score wins at full time. If it’s level, the next point wins.</p>
-     <p>Press <kbd>P</kbd> to pause. Your mates keep playing in online rooms.</p>
+     <p>Press <kbd>P</kbd> to pause. Your mates keep playing in private rooms.</p>
    </div>
    <div id="advanced-rules" hidden>
-   <p class="rush-guide"><b>Junction Rush</b> gives you 90 seconds. Hold B for 30 seconds in total to win early. Most time wins at the buzzer. In <b>Turf War</b>, take all three blocks and shut down the rival shop.</p>
+   <p class="lead-rule">Take all three blocks and shut down the rival shop.</p>
    <div class="guide-grid">
     <div><h3>01 / Take the street</h3>Stand in a ring with your crew to claim it. Take the blocks in order, starting from your shop. You count for two. A KO on the block speeds up capture.</div>
     <div><h3>02 / Hold your ground</h3>Spend the crew’s cash on defences near your shop or a block you hold. Recover at your shop or grab the takeaway dropped by the N69 bus.</div>
@@ -249,13 +453,18 @@
 </section>
 <section class="sheet" id="end" hidden>
  <div class="panel wide">
+   <div class="star-player">
+     <div class="star-art"><div class="face"></div></div>
+     <div><b><svg><use href="#royal"/></svg> MVP</b><span id="mvp"></span></div>
+   </div>
    <div class="eyebrow" id="result-mode"></div>
    <h2 id="end-title"></h2>
    <p id="end-sub" class="quip"></p>
    <dl class="stats" id="end-stats"></dl>
-   <div class="podium"><b id="mvp"></b><span id="award"></span></div>
+   <div class="podium"><span id="award"></span><div class="result-xp"><span></span><i></i></div></div>
+   <div id="honours" aria-label="Match awards"></div>
    <div id="record"></div>
-   <div class="btns"><button class="btn primary" id="again">Run it back</button><button class="btn" id="change">Change fighter</button></div>
+   <div class="btns"><button class="btn primary" id="again">Run it back</button><button class="btn" id="change">Change fighter</button><button class="btn" id="switch-after">Change mode</button></div>
    <button id="end-home" class="leave">Main menu</button>
  </div>
 </section>

@@ -1,12 +1,16 @@
-// King of the Ends. Reactions are strictly visual and never move a live fighter.
+// Ragdolls are visual. Momentum transfer between live fighters runs in smashStep.
 // Each fallen fighter gets a fresh disposable skeleton using the same cached
 // costume as the player. The original mesh remains available to the simulation.
 const impact = { bodies: [], bins: [], shops: [], particles: [], root: null };
 const koTmp = new THREE.Vector3(), koX = new THREE.Vector3(), koY = new THREE.Vector3(), koZ = new THREE.Vector3();
 const koDown = new THREE.Vector3(0,-1,0), koBasis = new THREE.Matrix4(), koRotation = new THREE.Quaternion();
 
-function kingKO(victim, killer) {
+function kingKO(victim, killer, streak) {
   if (!G.king || !victim?.mesh?.userData.P || victim.kind !== 'hero') return;
+  accentKO(victim,killer,streak);
+  launchRagdoll(victim,killer);
+}
+function launchRagdoll(victim,killer,finisher=false) {
   const src = victim.mesh.userData.P;
   // Borrow the live mesh geometry rather than caching the visitor's cosmetic
   // combination. The original owner keeps it alive until clearMatch().
@@ -20,12 +24,12 @@ function kingKO(victim, killer) {
   let dx = victim.x - (killer?.x ?? victim.x), dz = victim.z - (killer?.z ?? victim.z);
   const len = Math.hypot(dx,dz);
   if (len < .01) { dx = G.busDir || 1; dz = .28; } else { dx /= len; dz /= len; }
-  const power = killer ? rnd(6.5,9.5) : 14;
+  const power = finisher ? 11.8 : killer ? rnd(6.5,9.5) : 14;
   victim.mesh.updateMatrixWorld(true);
   function node(bone, r, mass, spin) {
     const pos = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
     const x = dx*(power+spin) + rnd(-1,1), z = dz*(power+spin)+rnd(-1,1);
-    const elev = rnd(5.8,8.6) + spin*.25;
+    const elev = rnd(5.8,8.6) + (finisher?2.6:0) + spin*.25;
     const p = {pos, last: pos.clone().sub(new THREE.Vector3(x,elev,z).multiplyScalar(1/60)), r, mass};
     pts.push(p); return p;
   }
@@ -89,7 +93,9 @@ function simulateKO(b) {
       if (c.h-a.y < Math.min(dx,dz)) { a.y=c.h+.01; last.y=a.y; }
       else if(dx<dz) { a.x = a.x-c.minX<dx+.001 ? c.minX-.02 : c.maxX+.02; last.x=a.x; }
       else { a.z=a.z-c.minZ<dz+.001 ? c.minZ-.02 : c.maxZ+.02; last.z=a.z; }
-      if (!b.hitGlass && touchesShop(a.x,a.y,a.z)) { b.hitGlass=true; streetHit('glass',a.x,a.y,a.z); }
+      if (!b.hitGlass && touchesShop(a.x,a.y,a.z) && NET.role!=='guest') {
+        b.hitGlass=true; viewEv('streetHit','glass',r2(a.x),r2(a.y),r2(a.z));
+      }
     }
   }
 }
@@ -126,7 +132,9 @@ function poseKO(b) {
 // pane accrues its own cracks. Reuse the atlases and all geometry on replay.
 const KING_STORE = {x:14.2, front:16.46, width:7.4, height:4.05};
 function touchesShop(x,y,z) {
-  return y>.19 && y<2.56 && Math.abs(Math.abs(z)-17)<.65 && Math.abs(Math.abs(x)-KING_STORE.x)<3.52;
+  if (y<=.19 || y>=2.56) return false;
+  return (Math.abs(Math.abs(z)-17)<.65 && Math.abs(Math.abs(x)-KING_STORE.x)<3.52)
+    || (Math.abs(x-9.28)<.89 && Math.abs(Math.abs(z+.69)-26)<1.12 && y>.56 && y<2.28);
 }
 function stockStreet() {
   const root = impact.root = new THREE.Group();
@@ -161,6 +169,15 @@ function stockStreet() {
     impact.bins.push({mesh:m,homeX:e*8.9,homeZ:s*8.25,angle:Math.atan2(-e,-s)});
   }
   root.add(mergeStatic(trim,false));
+  // Bins on the cross street can get punted by the N69. Others flank the
+  // two deliveries without putting a collision barrier across the high street.
+  for(const side of [-1,1]) for(const [x,z] of [[side*15,-side*2.15],[-6.85,side*28],[7,side*20]]) {
+    const bin=binShape.clone();
+    bin.position.y=-.54;
+    const mesh=grp(bin);
+    root.add(mesh);
+    impact.bins.push({mesh,homeX:x,homeZ:z,angle:Math.atan2(-x,-z)});
+  }
   // The two dynamic batches are bounded even when six players fire at once.
   for (const glass of [false,true]) {
     const geo = new THREE.BufferGeometry();
@@ -175,6 +192,7 @@ function stockStreet() {
 }
 
 function resetImpacts() {
+  resetStreetSmash();
   for (const b of impact.bodies) b.mesh.removeFromParent();
   impact.bodies.length = 0;
   if (!impact.root) return;
@@ -206,18 +224,7 @@ function launchBin(b,dx,dz,force) {
   b.turn=6+speed*.44; b.t=.01; b.mesh.rotation.y=Math.atan2(dx,dz);
 }
 function bounceBin(b,dt) {
-  if (!b.t) {
-    for (const h of G.heroes) {
-      if (!h.alive || h.y>1.1) continue;
-      const dx=b.x-h.x,dz=b.z-h.z;
-      if(dx*dx+dz*dz<1.12){launchBin(b,dx||.1,dz,h.anim.speed);break;}
-    }
-    if(!b.t) for (const body of impact.bodies) {
-      const p=body.hips.pos;
-      if (p.y<1.75 && hyp(b.x-p.x,b.z-p.z)<1.2) { launchBin(b,b.x-p.x,b.z-p.z,10); break; }
-    }
-    return;
-  }
+  if (!b.t) return;
   b.t += dt;
   if (b.t>8.5) {setBin(b);return;}
   b.vy-=19*dt;
@@ -239,7 +246,9 @@ function bounceBin(b,dt) {
   if (resolveCircle(b)) {
     if (b.x!==prevX)b.vx*=-.45;
     if (b.z!==prevZ)b.vz*=-.45;
-    if(touchesShop(b.x,b.y,b.z)) streetHit('glass',b.x,b.y,b.z);
+    if(!b.hitGlass && NET.role!=='guest' && touchesShop(b.x,b.y,b.z)) {
+      b.hitGlass=true; viewEv('streetHit','glass',r2(b.x),r2(b.y),r2(b.z));
+    }
   }
   b.mesh.rotation.x=b.phase;
   b.mesh.position.set(b.x,b.y,b.z);
@@ -275,23 +284,36 @@ function smashPane(shop,x,y) {
   shop.map.needsUpdate=true;shop.hits++;
 }
 
-function streetHit(kind,x,y,z) {
+function streetHit(kind,x,y,z,force) {
   if (!G.king) return;
   bringStreet();
+  if(kind==='bin'){
+    const b=impact.bins[x]; if(!b)return;
+    setBin(b); b.hitGlass=false;
+    launchBin(b,y,z,force);
+    spillBin(b);
+    return;
+  }
   const glass=kind==='glass';
-  if (glass) {
+  const shelter=glass && Math.abs(z)>22;
+  if (shelter) {
+    const pane=shelterPanes.find(p=>Math.abs(p.centre-z)<1.15);
+    if(!pane || !pane.intact.visible) return;
+    crackShelter(pane);
+    x=9.18; y=1.42; z=pane.centre;
+  } else if (glass) {
     const shop=impact.shops.find(b=>b.x*x>0 && b.s*z>0);
     if (!shop || G.time - (shop.last ?? -2) < .24) return;
     shop.last=G.time;
     smashPane(shop,x,y);
     z=shop.s*16.33;
-    sfx('shutter',.52*clamp(1-hyp(x-CAM.pos.x,z-CAM.pos.z)/32,0,1));
   }
-  const group=impact.particles[glass?1:0], n=glass?22:5;
+  if(glass) glassSound(x,z);
+  const group=impact.particles[glass?1:0], n=shelter?54:glass?22:5;
   for(let i=0;i<n;i++) {
     if (group.items.length>=96) group.items.shift();
-    group.items.push({x,y,z,vx:rnd(-3.2,3.2),vy:rnd(1.2,4.8),vz:glass?-Math.sign(z)*rnd(.5,5):rnd(-2,2),
-      t:0,side:rnd(-1,1),spin:rnd(3,11),size:rnd(.12,.26),max:rnd(.73,1.2),
+    group.items.push({x,y,z:shelter?z+rnd(-1,1):z,vx:shelter?rnd(-5,1):rnd(-3.2,3.2),vy:rnd(.7,4.8),vz:glass&&!shelter?-Math.sign(z)*rnd(.5,5):rnd(-2,2),
+      t:0,side:rnd(-1,1),spin:rnd(3,11),size:rnd(.12,.3),max:glass?rnd(1,4.2):rnd(.73,1.2),
       color:glass?pick([0xffffff,0xcceeff,0x85bace]):pick([0xfff7de,0xffe9ba,0xffc96e])});
   }
 }
@@ -299,6 +321,9 @@ const streetChip = new THREE.Object3D(), streetTone = new THREE.Color();
 function impactTick(dt) {
   if (!G.king) return;
   bringStreet();
+  if(G.over && impact.finish) {
+    for(const u of impact.finish.launched) u.mesh.visible=false;
+  } else streakTrails(dt);
   for (let i=impact.bodies.length-1;i>=0;i--) {
     const b=impact.bodies[i];b.t+=dt;
     if (b.t>=2.05) {

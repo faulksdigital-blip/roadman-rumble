@@ -1,4 +1,4 @@
-// King of the Ends. Keep tuning isolated from Turf War and Junction Rush.
+// King of the Ends. Keep tuning isolated from Turf War mechanics.
 // Larger contact areas reward aiming at the fighter rather than individual limbs.
 const KING_THROWS = {
   mealdeal: { ...HEROES.mealdeal.weapon, radius:.41, spread:.014 },
@@ -26,6 +26,7 @@ const KING_SPECIAL = {
     name:'Bass Drop', desc:'Blast everyone nearby out of the circle.', cd:14,
     cast(u) {
       const {x,z} = u;
+      smashBlast(x,1,z,11.5);
       for (const e of enemiesIn(x,z,10.5,u.team)) {
         if (!losClear(x,u.y+1,z,e.x,e.y+1,e.z)) continue;
         knock(e,e.x-x,e.z-z,45,8);

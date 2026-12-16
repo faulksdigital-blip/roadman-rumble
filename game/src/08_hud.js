@@ -63,8 +63,7 @@ function hudInit() {
   initKingHud(E);
 }
 
-// The centre circle is the only scoring objective in King. Keep its instructions
-// and scores together, leaving the middle of the street clear for the action.
+// A shared action strip, teach-in and score for the four street modes.
 const kingIcons = { mealdeal:'bike', pullup:'sound', arry:'ball', doris:'scooter', dazza:'smoke', shazza:'pram' };
 function initKingHud(E) {
   E.hud.insertAdjacentHTML('beforeend', `
@@ -80,55 +79,172 @@ function initKingHud(E) {
         <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move</span></div>
         <div><svg viewBox="0 0 24 24"><rect x="5" y="1" width="14" height="22" rx="7"/><path d="M12 1v9m-7 0h14"/><path d="M12 1v9H5Q5 1 12 1Z" fill="currentColor"/></svg><span>Aim &amp; hold to attack</span></div>
       </div>
+      <div id="k-dodge" hidden><svg viewBox="0 0 20 20"><path d="m2 4 6 6-6 6m9-12 6 6-6 6"/></svg><span></span><i></i></div>
       <div id="k-power"><i></i><kbd>Q</kbd><div><b></b><span></span></div><em></em></div>
       <div id="k-ko" hidden>KO!</div>
       <div id="k-reload" hidden>Reloading</div>
     </div>`);
   E.vitals = $('#vitals');
   E.vitals.insertAdjacentHTML('beforeend', '<div id="k-face"><div class="face"></div></div>');
-  for (const id of ['us','them','clock','order','count','teach','power','ko','reload','face']) E['k'+id] = $('#k-'+id);
+  for (const id of ['us','them','clock','order','count','teach','power','ko','reload','face','dodge']) E['k'+id] = $('#k-'+id);
   E.kScores = [E.kus, E.kthem].map(el => ({ el, number:el.querySelector('b'), fill:el.querySelector('i') }));
   E.kName = E.kpower.querySelector('b'); E.kReady = E.kpower.querySelector('span');
   E.kSeconds = E.kclock.querySelector('b'); E.kRule = E.kclock.querySelector('span');
+  initStreetScore(E);
 }
 function setupKingHud(E,d) {
   E.hud.classList.toggle('k-active', !!G.king);
   E.hud.classList.toggle('k-start', !!G.king);
   E.hud.classList.remove('k-double','r-golden');
-  if (!G.king) return;
+  if (!G.king) { HUD.carrier=null; return; }
   const idx = Object.keys(HEROES).indexOf(d.id);
   E.kface.style.setProperty('--pos', (idx%3*50)+'% '+(idx>2?100:0)+'%');
   E.kpower.lastElementChild.innerHTML = hudIcon(kingIcons[d.id]);
   E.kName.textContent = KING_SPECIAL[d.id].name;
-  E.kko.hidden = true;
+  E.hud.dataset.mode=G.mode;
+  E.kcount.lastChild.textContent=streetTips[G.mode];
+  E.kko.hidden=E.kdodge.hidden=true; HUD.dodgeReadyAt=-10;
+  HUD.kWarning=HUD.carrier=null;HUD.turn=0;
   HUD.kUsed = false; HUD.kPrompt = false; HUD.kKoT = 0;
   for (const side of E.kScores) side.number.textContent = '0';
 }
 function kingPop(el,frames,duration) {
-  if (APP.set.shake && el.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (el && APP.set.shake && el.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     el.animate(frames, {duration, easing:'ease-out'});
   }
 }
+// All street modes share one call to action. Only the comparison either side of
+// the clock changes. Keep the player's crew on the left on either network side.
+const streetTips = {
+  king:'Outnumber them in the circle to score',
+  ends:'Take the junction, then capture their shop',
+  trolley:'Outnumber them around the trolley to push it into their shop',
+  crown:'Grab the crown and run it to their shop. First to three wins.'
+};
+function initStreetScore(E) {
+  const crown = '<svg viewBox="0 0 24 20"><path d="M2 5 8 9 12 2 16 9 22 5 19 16H5Z"/><path d="M6 19h12"/></svg>';
+  for (const side of E.kScores) {
+    side.title = side.el.querySelector('span');
+    side.el.insertAdjacentHTML('beforeend','<div class="k-jewels" aria-hidden="true">'+crown.repeat(3)+'</div>');
+    side.jewels = side.el.lastChild.children;
+  }
+  E.kclock.parentNode.insertAdjacentHTML('beforeend', `
+    <div id="k-track" aria-hidden="true">
+      <i></i><i></i><i></i><div><svg viewBox="0 0 24 24">
+        <path d="M1 3h3l3.5 13h11l3-10H5M11 7l1 8m4-8-1 8"/>
+        <circle cx="9" cy="20" r="1.25"/><circle cx="18" cy="20" r="1.25"/>
+      </svg></div>
+    </div>`);
+  E.kcart = $('#k-track div');
+}
+function scoreCell(i,title,score,fill,active) {
+  const side=HUD.el.kScores[i];
+  setText('k-label'+i,side.title,title);
+  setText('k-score'+i,side.number,score);
+  setStyle('k-fill'+i,side.fill,'transform','scaleX('+clamp(fill,0,1).toFixed(3)+')');
+  side.el.classList.toggle('winning',active);
+}
+function streetScore(E,z,carrier) {
+  const r=G.route, king=G.mode==='king', shop=G.mode==='ends' && r.phase==='shop';
+  const remaining=Math.max(0,Math.ceil((king?KING_LIMIT:STREET_LIMIT)-G.time));
+  const overtime=G.sudden || (king && !remaining && Math.floor(G.held[0])===Math.floor(G.held[1]));
+  const time=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0');
+  const rule=king ? (overtime?'Next point':remaining<=15?'2× points':'First to '+KING_GOAL)
+    : G.mode==='crown' ? (overtime?'Next wins':'First to 3')
+    : G.mode==='trolley' ? (overtime?'Push 4 m':'Trolley')
+    : overtime ? 'Hold 3s' : shop ? 'Shop' : 'Junction';
+  E.hud.classList.toggle('k-double',overtime || remaining<=(king?15:30));
+  setText('k-clock',E.kSeconds,overtime?'OT':time);
+  setText('k-rule',E.kRule,rule);
+  if (HUD.last.phase!==rule) {
+    if (HUD.last.phase) kingPop(E.kclock,[{scale:1.13},{scale:1}],260);
+    HUD.last.phase=rule;
+  }
+  const line=overtime?4:SHOP_Z;
+  // Round the displacement only once. The two distances always add up to
+  // the length of the street, even when the cart sits at a half metre.
+  const cart=G.mode==='trolley'?clamp(Math.round(sideOf(MT)*r.cart),-line+Number(!G.over),line-Number(!G.over)):0;
+  for(let i=0;i<2;i++) {
+    const t=i?1-MT:MT, team=i?'Them':'Us', side=E.kScores[i];
+    if(king) {
+      const value=clamp(G.held[t],0,KING_GOAL), score=Math.floor(value);
+      if(score>(HUD.last['k-score'+i]||0)) kingPop(side.number,[{scale:1.28},{scale:1}],220);
+      scoreCell(i,team,score,value/KING_GOAL,z.owner===t);
+    } else if(G.mode==='ends') {
+      if(shop && t!==r.attack) {
+        const left=Math.max(0,Math.min(r.until,STREET_LIMIT)-G.time);
+        scoreCell(i,i?'Time left':'Defend',Math.ceil(left)+'s',left/PUSH_SECONDS,z.owner===t);
+      } else {
+        const held=r.progress[t]/(shop?SHOP_SECONDS:overtime?3:MID_SECONDS);
+        scoreCell(i,shop?(i?'Their push':'Our push'):team,Math.floor(clamp(held,0,1)*100+1e-5)+'%',held,z.owner===t);
+      }
+    } else if(G.mode==='trolley') {
+      const gap=line+(i?cart:-cart);
+      scoreCell(i,(i?'Their ':'Our ')+(overtime?'line':'shop'),gap+'m',0,false);
+    } else {
+      const n=r.deliveries[t];
+      if (n>(HUD.last['k-score'+i]||0)) kingPop(side.jewels[n-1],[{scale:1.7},{scale:1}],370);
+      if(HUD.last['k-score'+i]!==n) {
+        for(let j=0;j<3;j++) side.jewels[j].classList.toggle('banked',j<n);
+      }
+      scoreCell(i,team,n,0,carrier?.team===t);
+    }
+  }
+  if(G.mode==='trolley') {
+    // A left-to-right readout from our doorstep to theirs, also for team B.
+    const progress=clamp(.5-sideOf(MT)*r.cart/(line*2),0,1);
+    setStyle('k-cart',E.kcart,'left',(100*progress).toFixed(2)+'%');
+    setStyle('k-cart-tint',E.kcart,'--push',z.owner<0?'#ffce50':gangOf(z.owner).css);
+  }
+}
+function streetOrder(E,u,z,carrier) {
+  const r=G.route, shop=G.mode==='ends' && r.phase==='shop', crown=G.mode==='crown';
+  const delivering=crown && carrier===u;
+  const dx=(delivering?0:z.x)-u.x, dz=(delivering?sideOf(1-MT)*SHOP_Z:z.z)-u.z;
+  const gap=hyp(dx,dz)-(delivering?5:crown&&carrier?0:z.r), inside=gap<=0;
+  const mine=MT===0?z.p0:z.p1, opp=MT===0?z.p1:z.p0;
+  const leading=mine>opp, tied=mine===opp, defending=shop && r.attack!==MT;
+  let title, tint='#fff', summary=Math.max(0,Math.ceil(gap))+' m', arrow=!inside;
+  if(crown) {
+    if(!carrier && !r.returnAt && r.ready>G.time) {
+      title='Back to the junction'; summary=Math.ceil(r.ready-G.time)+'s';
+    } else if(!carrier) {
+      title='Grab the crown';
+    } else if(delivering) {
+      title='Run to their shop'; tint='#ffdc57';
+    } else {
+      title=carrier.team===MT?'Protect our carrier':'Stop their carrier';
+      tint=carrier.team===MT?'var(--mine)':'var(--theirs)';
+      arrow=gap>2;
+    }
+  } else if(!inside) {
+    title=G.mode==='king'?'Get in the circle':G.mode==='trolley'?'Get to the trolley':
+      shop ? (defending?'Defend our shop':'Take their shop') : 'Take the junction';
+    if(shop) tint=defending?'var(--theirs)':'var(--mine)';
+  } else {
+    summary=mine+' vs '+opp;
+    tint=tied?'#ffcf51':leading?'var(--mine)':'var(--theirs)';
+    title=tied ? 'Contested' : !leading ? 'Knock them out!' :
+      G.mode==='trolley'?'Keep pushing!' : shop ? (defending?'Hold them off!':'Taking their shop') :
+      G.mode==='ends'?'Taking the junction':'Hold it!';
+  }
+  setStyle('k-color',E.korder,'--c',tint);
+  setText('k-title',E.korder.children[1],title);
+  setText('k-zone',E.korder.lastChild,summary);
+  E.korder.firstChild.hidden=!arrow;
+  if(arrow) {
+    const angle=CAM.yaw-Math.atan2(dx,dz);
+    setStyle('k-angle',E.korder.firstChild,'transform','rotate('+angle.toFixed(2)+'rad)');
+  }
+}
+
 function updateKingHud(E,u,dt) {
-  const z = G.zones[1], count = Math.max(0,Math.ceil(G.countdown || 0));
-  const doubled = G.time >= 75, seconds = Math.max(0,Math.ceil(KING_LIMIT-G.time));
-  const tiedAtTime = !seconds && Math.floor(G.held[0])===Math.floor(G.held[1]);
-  E.hud.classList.toggle('k-double',doubled);
-  setText('k-clock',E.kSeconds,tiedAtTime?'OT':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'));
-  setText('k-rule',E.kRule,tiedAtTime ? 'Next point' : doubled ? '2× points' : 'First to '+KING_GOAL);
+  const z=G.zones[1], count=Math.max(0,Math.ceil(G.countdown||0));
+  HUD.carrier=G.mode==='crown' && G.route.carrier>=0 ? G.heroes.find(h=>h.id===G.route.carrier) : null;
+  streetScore(E,z,HUD.carrier);
   if (HUD.kWarning && HUD.bannerT>0) {
     const remaining = clamp(Math.ceil(3.25-(HUD.kWarning.duration-HUD.bannerT)),1,3);
     setText('k-warn',E.banner.children[0],HUD.kWarning.title+' '+remaining);
-  }
-  for (let i=0; i<2; i++) {
-    const t = i ? 1-MT : MT, value = clamp(G.held[t],0,KING_GOAL), side = E.kScores[i];
-    const score = Math.floor(value);
-    if (score > (HUD.last['k-score'+i] || 0)) kingPop(side.number,[
-      {transform:'scale(1.28)'},{transform:'scale(1)'}
-    ],220);
-    setText('k-score'+i,side.number,score);
-    setStyle('k-fill'+i,side.fill,'transform','scaleX('+(value/KING_GOAL).toFixed(3)+')');
-    side.el.classList.toggle('winning',z.owner === t);
   }
   // Count down over the empty court, then move the call to action under the score.
   const starting = count>0 || G.time<.65;
@@ -139,21 +255,17 @@ function updateKingHud(E,u,dt) {
     E.kcount.lastChild.hidden = !count;
     kingPop(E.kcount.firstChild,[{scale:1.32},{scale:1}],230);
   }
-  const dx = z.x-u.x, dz = z.z-u.z;
-  const gap = hyp(dx,dz)-z.r, inside = gap<=0;
-  const mine = MT===0?z.p0:z.p1, opp = MT===0?z.p1:z.p0;
-  const leading = mine>opp, tied = mine===opp;
-  const title = !inside ? 'Get in the circle' : tied ? 'Contested' : leading ? 'Hold it!' : 'Knock them out!';
-  const tint = !inside ? '#fff' : tied ? '#ffcf51' : leading ? 'var(--mine)' : 'var(--theirs)';
-  setStyle('k-color',E.korder,'--c',tint);
-  setText('k-title',E.korder.children[1],title);
-  setText('k-zone',E.korder.lastChild,inside ? mine+' vs '+opp : Math.ceil(gap)+' m');
-  E.korder.firstChild.hidden = inside;
-  if (!inside) {
-    const angle = CAM.yaw-Math.atan2(dx,dz);
-    setStyle('k-angle',E.korder.firstChild,'transform','rotate('+angle.toFixed(2)+'rad)');
+  // Direction stays visible through event announcements and changes of possession.
+  E.korder.hidden=starting || !u.alive || G.over;
+  if(!E.korder.hidden) streetOrder(E,u,z,HUD.carrier);
+  const dodge=Math.max(0,u.dodgeCd||0);
+  if(dodge) HUD.dodgeReadyAt=G.time+dodge;
+  const teachDodge=G.time>=4 && G.time<9 && HUD.dodgeReadyAt<0;
+  E.kdodge.hidden=!u.alive || G.over || (!teachDodge && G.time-HUD.dodgeReadyAt>.75);
+  if(!E.kdodge.hidden) {
+    setText('k-dodge',E.kdodge.children[1],dodge?'Dodge  '+dodge.toFixed(1)+'s':teachDodge?'Double-tap a direction to dodge':'Dodge ready');
+    setStyle('k-dodge-fill',E.kdodge.lastChild,'transform','scaleX('+clamp(1-dodge/2.4,0,1).toFixed(2)+')');
   }
-  E.korder.hidden = starting || !u.alive || HUD.bannerT>0 || G.over;
   E.kteach.hidden = G.time>4 || !u.alive || HUD.hintT>0 || G.over;
   const cd = Math.max(0,u.cdQ), skill=KING_SPECIAL[u.def.id];
   const ready = cd<=0 && u.alive && !count;
@@ -175,7 +287,7 @@ function hudSetup() {
   G.hurtAt = -99;
   document.documentElement.style.setProperty('--mine', g0.css);
   document.documentElement.style.setProperty('--theirs', g1.css);
-  E.hq0n.textContent = G.rush ? g0.name : g0.hq; E.hq1n.textContent = G.rush ? g1.name : g1.hq;
+  E.hq0n.textContent = g0.hq; E.hq1n.textContent = g1.hq;
   E.plates.innerHTML = ZONE_NAMES.map((n, i) => '<li class="plate" aria-label="' + n + '"><span>' + 'ABC'[i] + '</span><i></i></li>').join('');
   HUD.plates = $$('#plates .plate');
   // Keep A/B/C fixed to the world, but orient the shop fronts and route from home to away.
@@ -273,17 +385,17 @@ function hudUpdate(dt) {
   setText('money', E.money, quid(G.money[MT]));
   setText('inc', E.income, '+' + (+G.income[MT]).toFixed(1) + '/s');
   const overtime = G.time >= GOLDEN_START;
-  const seconds = G.rush ? Math.max(0,Math.ceil(RUSH_LIMIT-G.time)) : overtime ? Math.max(0, Math.ceil(GOLDEN_END - G.time)) : Math.floor(G.time);
+  const seconds = overtime ? Math.max(0, Math.ceil(GOLDEN_END - G.time)) : Math.floor(G.time);
   const m = Math.floor(seconds / 60), s = seconds % 60;
   setText('clock', E.clock, (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s);
-  setText('wave', E.wave, G.rush ? 'Rush' : overtime ? (seconds ? 'Overtime' : 'Tiebreak') : G.wave ? 'Wave ' + G.wave : 'Get ready');
+  setText('wave', E.wave, overtime ? (seconds ? 'Overtime' : 'Tiebreak') : G.wave ? 'Wave ' + G.wave : 'Get ready');
   E.hud.classList.toggle('r-golden', overtime);
   for (let i = 0; i < 2; i++) {
     const t = i === 0 ? MT : 1 - MT, hq = G.hq[t], bar = i === 0 ? E.hq0b : E.hq1b;
-    const pct = G.rush ? G.held[t] / RUSH_GOAL : clamp(hq.hp / hq.maxHp, 0, 1);
+    const pct = clamp(hq.hp / hq.maxHp, 0, 1);
     setStyle('hq' + i, bar, 'transform', 'scaleX(' + pct.toFixed(3) + ')');
     const open = hqVulnerable(t), bl = G.bleed[t], box = bar.parentNode.parentNode;
-    setText('hqs' + i, i === 0 ? E.hq0s : E.hq1s, G.rush ? (G.zones[1].owner === t ? 'Holding  ' : '') + Math.floor(G.held[t]) + ' / ' + RUSH_GOAL + 's' : (open ? 'Exposed' : 'Shielded') + (bl ? '  −' + bl + '/s' : '') + '   ' + Math.ceil(100 * pct) + '%');
+    setText('hqs' + i, i === 0 ? E.hq0s : E.hq1s, (open ? 'Exposed' : 'Shielded') + (bl ? '  −' + bl + '/s' : '') + '   ' + Math.ceil(100 * pct) + '%');
     box.classList.toggle('open', open || !!bl);
   }
   for (const z of G.zones) {
@@ -369,7 +481,9 @@ function drawOverlay(dt) {
     const full = e.hp >= e.maxHp - 0.5, focus = CAM.aimUnit === e;
     const bar = e !== u && (hero || focus || !full || e.kind === 'tower' || (foe && dist < 20));
     if (!bar && !bark) continue;
-    const p = toScreen(e.x, e.y + e.h + (hero ? 0.43 : 0.25), e.z, w, h);
+    // Keep the overhead health bar clear of a worn crown and its finials.
+    const carrier = e===HUD.carrier;
+    const p = toScreen(e.x, e.y + (carrier ? 3.16 : e.h + (hero ? 0.43 : 0.25)), e.z, w, h);
     if (!p || p[1] < 0.12 * h || p[1] > h * 0.95) continue;
     // Prevent a long row of names visible through buildings.
     if (hero && foe && !focus && !losClear(CAM.pos.x, CAM.pos.y, CAM.pos.z, e.x, e.y + e.h, e.z)) continue;
@@ -386,7 +500,7 @@ function drawOverlay(dt) {
       x.fillStyle = '#080a0de6'; x.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
       x.fillStyle = col; x.fillRect(bx, by, bw * clamp(e.hp / e.maxHp, 0, 1), bh);
       if (hero && (dist < 36 || focus)) {
-        if (!G.king || focus || (dist<14 && !foe)) hudLabel(x, e.name.toUpperCase(), p[0], by - 12 * k, Math.max(11, 16 * k), G.king ? col : '#fff');
+        if ((!carrier || dist<22) && (!G.king || focus || (dist<14 && !foe))) hudLabel(x, e.name.toUpperCase(), p[0], by - 12 * k, Math.max(11, 16 * k), G.king ? col : '#fff');
         if (foe) {
           x.beginPath(); x.moveTo(bx - 12 * k, by - 2 * k); x.lineTo(bx - 5 * k, by - 2 * k);
           x.lineTo(bx - 8 * k, by + 5 * k); x.fillStyle = '#ff5648'; x.fill();
@@ -424,7 +538,60 @@ function drawOverlay(dt) {
     hudLabel(x, 'RIGHT CLICK TO CANCEL', w / 2, h * 0.57 + 22 * sc, 14 * sc, '#fff');
     return;
   }
-  if (!G.king) drawObjective(x, u, w, h, sc);
+  if (G.king) drawStreetPin(x,u,w,h,sc);
+  else drawObjective(x, u, w, h, sc);
+}
+
+// Bearing at the edge of the frame for blind turns and a distant crown.
+// On the street the 3D props take over, leaving the reticle unobstructed.
+function drawStreetPin(ctx,u,w,h,sc) {
+  if(G.mode==='king' || G.time<.65) return;
+  const z=G.zones[1], runner=HUD.carrier;
+  const delivering=runner===u;
+  const shop=delivering || G.route.phase==='shop';
+  const ox=delivering?0:z.x, oz=delivering?sideOf(1-MT)*SHOP_Z:z.z;
+  const dx=ox-u.x,dz=oz-u.z,dist=hyp(dx,dz);
+  if(dist<=(delivering?5:z.r)) return;
+  const crown=G.mode==='crown' && !delivering;
+  const v=HUD.v.set(ox,runner&&!delivering?runner.y+3.9:4.25,oz).project(G.camera);
+  const off=v.z>1 || v.z<0 || Math.abs(v.x)>.91;
+  const tagged=crown && runner && !off &&
+    (dist>22 || !losClear(CAM.pos.x,CAM.pos.y,CAM.pos.z,ox,runner.y+2.4,oz));
+  if(!off && !tagged) return;
+  const turn=Math.sin(CAM.yaw)*dz-Math.cos(CAM.yaw)*dx;
+  if(Math.abs(turn)>.1 || !HUD.turn) HUD.turn=turn<0?-1:1;
+  const side=HUD.turn;
+  const x=off ? (side<0 ? .065 : .935)*w : (1+v.x)*w*.5;
+  const y=off ? .47*h : clamp((1-v.y)*h*.5-18*sc,h*.25,h*.79);
+  const tint=crown&&runner ? gangOf(runner.team).css :
+    shop && G.route.attack===1-MT ? '#ff6358' : '#ffdb56';
+  ctx.save();ctx.translate(x,y);ctx.scale(sc,sc);
+  if(!off && (CAM.aimUnit || IN.alt)) ctx.globalAlpha=.86;
+  ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.fillStyle='#07101af0';ctx.lineWidth=2;ctx.strokeStyle=tint;
+  ctx.beginPath();ctx.arc(0,0,16,0,TAU);ctx.fill();ctx.stroke();
+  ctx.fillStyle=tint;ctx.beginPath();
+  if(off){
+    ctx.moveTo(19*side,-8);ctx.lineTo(29*side,0);ctx.lineTo(19*side,8);
+  }else{
+    ctx.moveTo(-6,18);ctx.lineTo(0,25);ctx.lineTo(6,18);
+  }
+  ctx.fill();ctx.beginPath();
+  if(crown) {
+    ctx.moveTo(-10,-6);ctx.lineTo(-4,-2);ctx.lineTo(0,-8);ctx.lineTo(4,-2);
+    ctx.lineTo(10,-6);ctx.lineTo(7,5);ctx.lineTo(-7,5);ctx.fill();
+    ctx.fillRect(-7,6,14,2);
+  } else if(shop) {
+    ctx.moveTo(-8,-9);ctx.lineTo(8,-9);ctx.lineTo(10,-2);ctx.lineTo(-10,-2);ctx.fill();
+    ctx.fillRect(-8,0,16,8);ctx.fillStyle='#07101a';ctx.fillRect(-3,2,6,6);
+  } else if(G.mode==='trolley') {
+    ctx.moveTo(-10,-8);ctx.lineTo(-7,-8);ctx.lineTo(-4,3);ctx.lineTo(6,3);ctx.lineTo(9,-5);
+    ctx.lineTo(-6,-5);ctx.stroke();
+    for(const tx of [-3,5]) {ctx.beginPath();ctx.arc(tx,7,1.8,0,TAU);ctx.fill();}
+  } else {
+    ctx.arc(0,0,8,0,TAU);ctx.stroke();ctx.beginPath();ctx.arc(0,0,3,0,TAU);ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawObjective(x, u, w, h, sc) {

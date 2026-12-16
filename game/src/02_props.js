@@ -398,7 +398,7 @@ function shelterModel() {
   const red=0xc8102e,grey=0x282d36;
   const g=grp(B(3.6,.123,1.53,red,0,2.49,0),B(3.52,.064,1.47,grey,0,2.41,0),
     B(3.12,.037,.09,MB(0xffecca),0,2.344,.31),B(2.6,.08,.4,red,0,.55,-.4),
-    B(3.4,1.76,.05,M(0x9fc4d6,{transparent:true,opacity:.29,depthWrite:false}),0,1.4,-.68),
+    // The glazing is separate so the steel frame survives an impact.
     B(.08,3.0,.08,grey,2.4,1.5,0),B(.444,.74,.076,grey,2.4,2.69,0),
     PL(.389,.66,labelMat(['DODGY LANE','N69','NIGHT BUS'],'#ede9d8','#141b26',128,192,FONT_D,true),2.4,2.69,.047),
     PL(1.23,1.79,labelMat(['LAST BUS','01.43','N69 / WESTBOUND'],'#ba3e26','#fff2dd',256,384,FONT_D,true),1,1.382,-.637));

@@ -69,7 +69,7 @@ def solo(page):
     page.click("#go")
     page.wait_for_function("""() => {
         const {G} = __rr;
-        return G.king && !G.auto && G.countdown <= 0 && G.time > .2
+        return G.mode==='ends' && G.king && !G.auto && G.countdown <= 0 && G.time > .2
             && G.heroes.length === 6 && G.player.def.id === 'pullup';
     }""")
     page.wait_for_selector("#k-score")
@@ -84,7 +84,7 @@ def solo(page):
     page.keyboard.press("p")
     page.click("#quit")
     page.wait_for_selector("#home")
-    print("King solo selection, countdown, pause, resume and menu passed", flush=True)
+    print("Ends solo selection, countdown, pause, resume and menu passed", flush=True)
 
 
 def private_room(browser, host, errors):
@@ -92,7 +92,7 @@ def private_room(browser, host, errors):
     host.fill("#mp-name", "Boss")
     host.click("#mp-create")
     host.wait_for_selector("#lobby")
-    expect(host.locator('#lb-mode [data-mode="king"]')).to_have_attribute("aria-pressed", "true")
+    expect(host.locator('#lb-mode [data-mode="ends"]')).to_have_attribute("aria-pressed", "true")
     code = host.inner_text("#lb-code")
     guest = open_game(browser, host.inner_text("#lb-link"), "guest", errors)
     expect(guest.locator("#mp-code")).to_have_value(code)
@@ -100,19 +100,19 @@ def private_room(browser, host, errors):
     guest.click("#mp-join")
     guest.wait_for_selector("#lb-t1 li b")
     expect(guest.locator("#lb-t1 h3")).to_have_text("Your crew")
-    expect(guest.locator("#lb-rules")).to_contain_text("King of the Ends")
+    expect(guest.locator("#lb-rules")).to_contain_text("Take the Ends")
     guest.click('#lb-heroes [data-hero="doris"]')
     expect(host.locator("#lb-t1")).to_contain_text("Dave as Nanna Doris", timeout=TIMEOUT)
 
-    def start(king):
+    def start(mode):
         host.click("#lb-start")
         for page in (host, guest):
             page.wait_for_selector("#hud")
-            page.wait_for_function("""king => {
+            page.wait_for_function("""mode => {
                 const {G, NET} = __rr;
-                return NET.inMatch && !G.over && G.king === king && !G.rush
+                return NET.inMatch && !G.over && G.mode === mode && G.king === (mode !== "war")
                     && G.countdown <= 0 && G.time > .2 && G.time < 60;
-            }""", arg=king)
+            }""", arg=mode)
         guest.wait_for_function("__rr.G.player.team === 1 && __rr.G.player.def.id === 'doris'")
         z = guest.evaluate("__rr.G.player.z")
         guest.keyboard.down("w")
@@ -128,7 +128,98 @@ def private_room(browser, host, errors):
         if {page.evaluate("__rr.G.won") for page in (host, guest)} != {True, False}:
             raise AssertionError("Expected a winner and a loser on opposite sides")
 
-    start(king=True)
+    def switch(mode):
+        guest.click("#again")
+        host.click("#again")
+        host.click(f'#lb-mode [data-mode="{mode}"]')
+        guest.wait_for_function("mode => __rr.NET.cfg.mode === mode", arg=mode)
+        start(mode)
+
+    start("ends")
+    guest.evaluate("""() => {
+        for (let i=0;i<2;i++){
+            window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyD'}));
+            window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyD'}));
+        }
+    }""")
+    host.wait_for_function("__rr.G.heroes.some(h => h.remote && h.dodgeCd > 0)")
+    guest.wait_for_function("__rr.G.player.dodgeCd > 0")
+    # Stage a win at the junction. Let both browsers see the moving objective.
+    host.evaluate("""() => {
+        const {G} = __rr;
+        G.heroes.forEach((h,i) => {
+            if(!h.remote) {h.x=i%3-1; h.z=h.team===0 ? 2 : -23;}
+        });
+        G.route.progress[0]=7.99;
+    }""")
+    guest.wait_for_function("__rr.G.route.phase==='shop' && __rr.G.zones[1].z===-34")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        for(const h of G.heroes) if(!h.remote) h.z=h.team===0 ? -34 : -4;
+        G.route.progress[0]=4.99;
+    }""")
+    guest.wait_for_function("__rr.G.route.saved[0]===5")
+    host.evaluate("__rr.G.route.until = __rr.G.time")
+    guest.wait_for_function("__rr.G.route.phase==='mid' && __rr.G.zones[1].z===0")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        for(const h of G.heroes) if(!h.remote) h.z=h.team===0 ? 1 : -28;
+        G.route.progress[0]=7.99;
+    }""")
+    guest.wait_for_function("__rr.G.route.phase==='shop' && __rr.G.route.progress[0]===5")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        for(const h of G.heroes) if(!h.remote) h.z=h.team===0 ? -34 : -5;
+        G.route.progress[0]=9.99;
+    }""")
+    results()
+    assert host.evaluate("__rr.G.won")
+    print("Ends dodge, push, checkpoint, defence, second push and shop win passed",flush=True)
+
+    switch("trolley")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        G.heroes.forEach((h,i)=>{if(!h.remote){h.x=i%3-1;h.z=h.team===0?0:-25;}});
+    }""")
+    guest.wait_for_function("__rr.G.route.cart<-.45 && __rr.G.zones[1].z<-.4")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        for (const h of G.heroes) if(!h.remote) h.z=h.team===1 ? 0 : 22;
+    }""")
+    guest.wait_for_function("__rr.G.route.cart>.05")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        G.route.cart=G.zones[1].z=33.96;
+        for(const h of G.heroes) if(!h.remote) h.z=h.team===1 ? 33 : -12;
+    }""")
+    results()
+    assert guest.evaluate("__rr.G.won && __rr.G.route.cart===34")
+    print("Trolley direction, reversal, guest distance and delivery passed",flush=True)
+
+    switch("crown")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        for (const h of G.heroes) if(!h.remote) h.z=h===G.player ? 0 : 20;
+        G.player.x=0;
+    }""")
+    guest.wait_for_function("__rr.G.route.carrier===__rr.G.heroes[0].id")
+    host.evaluate("__rr.G.player.alive=false; __rr.G.player.respawnT=3")
+    guest.wait_for_function("__rr.G.route.carrier===-1 && __rr.G.route.returnAt>0")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        const runner=G.heroes.find(h=>h.team===1&&!h.remote);
+        runner.x=runner.z=0;G.route.deliveries[1]=2;
+    }""")
+    guest.wait_for_function("__rr.G.route.carrier!==-1 && __rr.G.route.deliveries[1]===2")
+    host.evaluate("""() => {
+        const {G}=__rr;
+        const h=G.heroes.find(u=>u.id===G.route.carrier);h.x=0;h.z=34;
+    }""")
+    results()
+    assert guest.evaluate("__rr.G.won && __rr.G.route.deliveries[1]===3")
+    print("Crown pickup, drop, steal, third delivery and guest victory passed",flush=True)
+
+    switch("king")
     for page in (host, guest):
         assert page.evaluate("""[0,1].every(t => __rr.G.heroes.filter(h => h.team === t).length === 3)""")
 
@@ -159,7 +250,7 @@ def private_room(browser, host, errors):
     host.click("#again")
     host.click('#lb-mode [data-mode="war"]')
     expect(guest.locator("#lb-rules")).to_contain_text("Turf War", timeout=TIMEOUT)
-    start(king=False)
+    start("war")
     # Advance the clock. The simulation decides the result in overtime.
     host.evaluate("__rr.G.time = 360.1")
     guest.wait_for_function("__rr.G.time >= 360")

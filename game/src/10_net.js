@@ -6,9 +6,9 @@
 // ============================================================================
 const NET = {
   role: null, inMatch: false, ws: null, pid: 0, room: '', name: '',
-  players: [], cfg: { king:true, rush:false, gangs: ['mandem', 'firm'], diff: 'proper' }, myTeam: 0, myHero: 'mealdeal',
+  players: [], cfg: { king:true, mode:'ends', gangs: ['mandem', 'firm'], diff: 'proper' }, myTeam: 0, myHero: 'pullup',
   ev: [], sendT: 0, inT: 0, myUid: 0, proxies: new Map(), projs: new Map(), haz: new Map(), veh: new Map(),
-  cnt: { q: 0, e: 0, f: 0, r: 0, t: 0 }, fire: false, lastSnapAt: 0, roster: [],
+  cnt: { q: 0, e: 0, f: 0, r: 0, t: 0, d: 0, angle: 0 }, fire: false, lastSnapAt: 0, roster: [],
 };
 const RAW = {};
 const r2 = (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
@@ -38,6 +38,7 @@ function applyView(type, a) {
   switch (type) {
     case 'blink': if(a[0]===me){ CAM.yaw=a[1]; CAM.pitch=-.04; } break;
     case 'streetHit': streetHit(...a); break;
+    case 'route': streetCall(...a); break;
     case 'lead': sfx(a[0]===MT?'bell':'nope',.34); break;
     case 'point': if(a[0]===MT)sfx('coin', a[1]%5===0?.36:.1); break;
     case 'hint': if (a[0] === me) hudHint(a[1]); break;
@@ -50,10 +51,7 @@ function applyView(type, a) {
       const [kid, kname, kteam, khero, vid, vname, vteam, verb, streak] = a;
       if(G.king) {
         const victim=G.heroes.find(h=>h.id===vid), source=G.heroes.find(h=>h.id===kid);
-        if(victim)kingKO(victim,source);
-        if(!NET.inMatch && APP.set.shake && !G.finishBeat && (G.held[MT]>=27 || G.time>85) && source===G.player) {
-          G.finishBeat=true; G.slowMoment=.47;
-        }
+        if(victim)kingKO(victim,source,streak);
         if(source?.def.id==='doris') say("Someone's nan just folded another one!");
         else if(source===G.player) {
           const lines={
@@ -142,7 +140,7 @@ function netOnServer(d) {
     case 'created':
       NET.role = 'host'; NET.pid = d.pid; NET.room = d.code;
       NET.players = [{ pid: d.pid, name: NET.name, team: 0, hero: NET.myHero }];
-      NET.myTeam = 0; NET.cfg.gangs = [APP.sel.gang, APP.sel.opp==='random'?Object.keys(GANGS).find(k=>k!==APP.sel.gang):APP.sel.opp]; NET.cfg.diff=APP.sel.diff; NET.cfg.king=true; NET.cfg.rush=false; showLobby(); hostBroadcastLobby(); break;
+      NET.myTeam = 0; NET.cfg.gangs = [APP.sel.gang, APP.sel.opp==='random'?Object.keys(GANGS).find(k=>k!==APP.sel.gang):APP.sel.opp]; NET.cfg.diff=APP.sel.diff; NET.cfg.king=true; NET.cfg.mode='ends'; showLobby(); hostBroadcastLobby(); break;
     case 'joined': NET.role = 'guest'; NET.players = []; NET.pid = d.pid; NET.room = d.code; showLobby();
       toHost({k:'style',hero:APP.sel.hero,look:equippedLook(APP.sel.hero)});break;
     case 'error': netStatus(d.msg); netLeave(); break;
@@ -183,9 +181,11 @@ function renderLobby() {
     $('#lb-diff').innerHTML = Object.values(DIFFS).map((d) => '<button type="button" class="chip' + (c.diff === d.id ? ' on' : '') + '" data-diff="' + d.id + '">' + d.name + '</button>').join('');
   }
   $('#lb-crews').hidden=!!c.king;
-  $('#lb-rules').textContent = c.king ? 'King of the Ends / First to 30 points' : c.rush ? 'Junction Rush / Hold B for 30 seconds in total' : 'Turf War / Shut down the rival shop';
+  const rules={ends:'Take the junction, then their shop', trolley:'Push it through their shutters',
+    crown:'Deliver three crowns',king:'First to 30 points',war:'Shut down the rival shop'};
+  $('#lb-rules').textContent = MODE_NAMES[c.mode]+' / '+rules[c.mode];
   for (const b of $$('#lb-mode button')) {
-    const on = b.dataset.mode===(c.king ? 'king' : c.rush ? 'rush' : 'war');
+    const on = b.dataset.mode===c.mode;
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   }
   $('#lb-start').hidden = !host;
@@ -213,11 +213,11 @@ function bindLobby() {
     if (pick2) { pick2.look=equippedLook(pick2.hero); if (NET.role === 'host') { hostSetPick(NET.pid, pick2); } else { NET.myTeam = pick2.team; NET.myHero = pick2.hero; toHost({ k: 'pick', ...pick2 }); } return; }
     if (b.dataset.gang && NET.role === 'host') { const [t, g] = b.dataset.gang.split(':'); NET.cfg.gangs[+t] = g; hostBroadcastLobby(); return; }
     if (b.dataset.mode && NET.role === 'host') {
-      NET.cfg.king=b.dataset.mode==='king';
+      NET.cfg.mode=b.dataset.mode; NET.cfg.king=b.dataset.mode!=='war';
       if(NET.cfg.king){
         for(const t of [0,1])for(const p of NET.players.filter(v=>v.team===t).slice(4))p.team=1-t;
       }
-      NET.cfg.rush = b.dataset.mode === 'rush'; hostBroadcastLobby(); }
+      hostBroadcastLobby(); }
     if (b.dataset.diff && NET.role === 'host') { NET.cfg.diff = b.dataset.diff; hostBroadcastLobby(); }
   });
   const q = new URLSearchParams(location.search).get('room');
@@ -262,7 +262,7 @@ function hostOnMsg(from, d) {
   if (d.k === 'pick') { if (!NET.inMatch) hostSetPick(from, d); return; }
   if (!NET.inMatch) return;
   const u = G.heroes.find((h) => h.pid === from && h.remote); if (!u) return;
-  if (d.k === 'in' && Array.isArray(d.c) && d.c.length===5 && d.c.every(Number.isFinite)
+  if (d.k === 'in' && Array.isArray(d.c) && d.c.length===6 && Number.isFinite(d.da) && d.c.every(Number.isFinite)
       && [d.x,d.y,d.z,d.vy,d.w,d.p,d.ax,d.ay,d.az].every(Number.isFinite)) u.netIn = d;
   else if (d.k === 'build') hostRemoteBuild(u, d);
 }
@@ -270,7 +270,7 @@ function hostStart() {
   if (NET.role !== 'host') return;
   const c = NET.cfg;
   for (const p of NET.players) p.late = false;
-  startMatch({ king:c.king, rush:c.rush, gangs: c.gangs, diff: c.diff, players: NET.players });
+  startMatch({ mode:c.mode, gangs: c.gangs, diff: c.diff, players: NET.players });
   NET.inMatch = true; NET.ev = [];
   const roster = G.heroes.map((h) => ({ uid: h.id, look:h.look, hero: h.def.id, team: h.team, name: h.name, pid: h.pid || 0, x: r2(h.x), z: r2(h.z) }));
   toAll({ k: 'start', cfg: c, roster, players: NET.players });
@@ -291,6 +291,7 @@ function updateRemote(u, dt) {
   if (u.forceT > 0) u.forceT -= dt;
   if (!I) { if (!u.dash) { u.vx = u.vz = 0; } return; }
   u.yaw = I.w; u.aimPitch = I.p; u.sprinting = !!I.sp; u.alwaysAim = !I.sp;
+  if(G.king && I.c[5]>(u.netCnt?.[5]||0)) streetDodge(u,Math.sin(I.da),Math.cos(I.da));
   const forced = u.forceT > 0 || u.dash;
   if (u.stunT > 0) { if (!u.dash) { u.vx = u.vz = 0; } }
   else if (!forced) {
@@ -322,7 +323,7 @@ function netHostTick(dt) {
       const s = u.stats;
       H.push({ i: u.id, x: r2(u.x), y: r2(u.y), z: r2(u.z), w: r2(u.yaw), p: r2(u.aimPitch || 0), hp: Math.ceil(u.hp), al: u.alive ? 1 : 0, f: unitFlags(u),
         q: r1(Math.max(0, u.cdQ)), e: r1(Math.max(0, u.cdE)), u: Math.floor(u.ult), a: u.ammo, rl: r1(Math.max(0, u.reloadT)), rs: r1(Math.max(0, u.respawnT)),
-        bl: r1(Math.max(0, u.blindT)), sm: r2(speedMul(u)), fo: (u.forceT > 0 || u.dash) ? 1 : 0, s: [s.kills, s.deaths, s.youts, Math.round(s.dmg), s.built, s.caps, r2(s.circle||0)] });
+        bl: r1(Math.max(0, u.blindT)), sm: r2(speedMul(u)), fo: (u.forceT > 0 || u.dash) ? 1 : 0, s: [s.kills, s.deaths, s.youts, Math.round(s.dmg), s.built, s.caps, r2(s.circle||0), s.meals], dc:r2(u.dodgeCd||0), streak:u.streak||0 });
       continue;
     }
     if (!u.alive) continue;
@@ -332,8 +333,8 @@ function netHostTick(dt) {
   for (const p of G.projs) P.push([p.id, p.kind, r2(p.x), r2(p.y), r2(p.z), r2(p.vx), r2(p.vy), r2(p.vz), p.g || 0, p.color || 0]);
   for (const h of G.hazards) Hz.push([h.id, r2(h.x), r2(h.z), h.r, h.color, h.alpha, h.mtype || '', r2(h.myaw || 0),r2(h.delay||0),r2(h.t)]);
   for (const v of G.vehicles) V.push([v.id, v.vtype || 'bus', r2(v.x), r2(v.z), v.dx, v.dz, v.speed]);
-  toAll({ k: 's', held:G.rush||G.king ? G.held.slice() : undefined, countdown:G.countdown, chaos:G.chaos, bt:r1(G.busT), bd:G.busDir, t: r1(G.time), m: G.money.map(Math.floor), n: G.income.map(r1), b: G.bleed.slice(), hq: G.hq.map((h) => Math.ceil(h.hp)), wv: G.wave, o: G.obj,
-    z: G.zones.map((z) => [z.owner, Math.round(z.prog * 1000) / 1000, z.p0, z.p1, z.delta, z.locked ? 1 : 0]), H, U, P, Hz, V, e: NET.ev });
+  toAll({ k: 's', route:G.king?G.route:undefined, sudden:G.sudden, held:G.mode==='king' ? G.held.slice() : undefined, countdown:G.countdown, chaos:G.chaos, bt:r1(G.busT), bd:G.busDir, t: r1(G.time), m: G.money.map(Math.floor), n: G.income.map(r1), b: G.bleed.slice(), hq: G.hq.map((h) => Math.ceil(h.hp)), wv: G.wave, o: G.obj,
+    z: G.zones.map((z) => [z.owner, Math.round(z.prog * 1000) / 1000, z.p0, z.p1, z.delta, z.locked ? 1 : 0,r2(z.x),r2(z.z),z.r]), H, U, P, Hz, V, e: NET.ev });
   NET.ev = [];
 }
 
@@ -380,19 +381,20 @@ function guestStart(d) {
   show('#lobby', false); guestClear();
   const me = d.roster.find((r) => r.pid === NET.pid);
   if (!me) { NET.matchOn = true; renderLobby(); return; } // joined too late for this one
-  NET.lastSnapAt=0; NET.inT=0; NET.inMatch = true; NET.myUid = me.uid; NET.cnt = { q: 0, e: 0, f: 0, r: 0, t: 0 };
-  startMatch({ king:d.cfg.king, rush:d.cfg.rush, gangs: d.cfg.gangs, diff: d.cfg.diff, guest: true, roster: d.roster, myUid: me.uid });
+  NET.lastSnapAt=0; NET.inT=0; NET.inMatch = true; NET.myUid = me.uid; NET.cnt = { q: 0, e: 0, f: 0, r: 0, t: 0, d: 0, angle: 0 };
+  startMatch({ mode:d.cfg.mode, gangs: d.cfg.gangs, diff: d.cfg.diff, guest: true, roster: d.roster, myUid: me.uid });
 }
 function guestSnap(s) {
   NET.lastSnapAt = performance.now();
   if (s.held) G.held = s.held;
+  if(s.route) G.route=s.route; G.sudden=!!s.sudden;
   G.countdown=s.countdown||0;G.chaos=s.chaos||'';
   G.time = s.t; G.busT = s.bt; G.busDir = s.bd; G.money = s.m; G.income = s.n; G.bleed = s.b; G.wave = s.wv; G.obj = s.o;
   G.hq[0].hp = s.hq[0]; G.hq[1].hp = s.hq[1];
   s.z.forEach((a, i) => {
     const z = G.zones[i], prev = z.owner;
     z.showdown = i === 1 && G.time >= GOLDEN_START;
-    z.owner = a[0]; z.prog = a[1]; z.p0 = a[2]; z.p1 = a[3]; z.delta = a[4]; z.locked = !!a[5];
+    z.owner = a[0]; z.prog = a[1]; z.p0 = a[2]; z.p1 = a[3]; z.delta = a[4]; z.locked = !!a[5]; z.x=a[6];z.z=a[7];z.r=a[8];
     if (!G.king) { if(z.owner!==prev)paintZone(z);paintFill(z); }
   });
   const seen = new Set();
@@ -404,7 +406,7 @@ function guestSnap(s) {
     if(p===G.player && was && h.a < p.ammo) shotImpulse(p);
     p.cdQ = h.q; p.cdE = h.e; p.ult = h.u; p.ammo = h.a; p.reloadT = h.rl; p.respawnT = h.rs; p.blindT = h.bl || 0; p.netSm = h.sm; p.forced = !!h.fo;
     p.stunT = h.f & 2 ? 0.2 : 0; p.buffs.stealthT = h.f & 4 ? 1 : 0;
-    const st = p.stats; [st.kills, st.deaths, st.youts, st.dmg, st.built, st.caps, st.circle] = h.s;
+    const st = p.stats; [st.kills, st.deaths, st.youts, st.dmg, st.built, st.caps, st.circle, st.meals] = h.s; p.dodgeCd=h.dc; p.streak=h.streak;
     if (p === G.player) {
       if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; p.vy = 0; hudDead(false); CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = -0.045; }
     } else if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; }
@@ -515,7 +517,7 @@ function guestStep(dt) {
     NET.inT = 1 / 30;
     const a = CAM.aim, c = NET.cnt;
     toHost({ k: 'in', x: r2(me.x), y: r2(me.y), z: r2(me.z), vy: r2(me.vy), w: r2(CAM.yaw), p: r2(CAM.pitch), sp: me.sprinting ? 1 : 0, fi: NET.fire && me.alive ? 1 : 0,
-      ax: r2(a.px), ay: r2(a.py), az: r2(a.pz), c: [c.q, c.e, c.f, c.r, c.t] });
+      ax: r2(a.px), ay: r2(a.py), az: r2(a.pz), da:c.angle, c: [c.q, c.e, c.f, c.r, c.t, c.d] });
   }
   if (performance.now() - NET.lastSnapAt > 6000 && NET.lastSnapAt) { hudHint('Lost touch with the host…', 1); }
 }

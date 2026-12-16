@@ -792,7 +792,13 @@ function buildWorld(scene) {
     put(skipModel(), -9.2, Z(61), 0, [2.2, 3.6, 1.25]);
     put(benchModel(), 9, Z(51), -Math.PI / 2, [0.6, 1.9, 0.55]);
     put(phoneBox(), 8.8, Z(62), -Math.PI/2, [1.0, 1.0, 2.6]);
-    put(shelterModel(), 8.6, Z(34), -Math.PI / 2, [0.3, 3.6, 2.5, 0.7, 0]);
+    put(shelterModel(), 8.6, Z(26), -Math.PI / 2);
+    // The bench, posts and timetable still provide cover after a pane breaks.
+    addCol(9, Z(26), .44, 2.65, .6);
+    for (const post of [-1.7,.32,1.7]) addCol(9.26, Z(26)+post, .14,.14,2.45);
+    addCol(9.25, Z(26)+1.0,.1,1.22,2.33);
+    bake.contact(9,Z(26),.56,3.4,1.7);
+    installShelterGlass(scene, Z(26));
     put(skipModel(), 40, Z(76), Math.PI / 2, [3.6, 2.2, 1.25]);
     put(park(0x3a3d44), -40, Z(44), Math.PI / 2, [4.4, 1.95, 1.5]);
     put(wheelieBin(0x5a3a2a), -8, Z(105), 0, [0.7, 0.8, 1.1]); put(wheelieBin(0x2f5d3a), 8, Z(105), 0, [0.7, 0.8, 1.1]);

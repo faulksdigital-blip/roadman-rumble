@@ -219,6 +219,7 @@ function setArenaPower(k) {
 }
 function resetArena() {
   if (!W.arena) return;
+  resetParade(W.arena);
   W.arena.root.visible=false;
   W.frost.value=0;
   setArenaPower(1);
@@ -234,26 +235,35 @@ function setupArena() {
   a.ring.position.y=.085;
   a.ring.scale.set(z.r,1,z.r);
   a.owner=-2;
+  setupParade(a);
   arenaTick(0);
 }
 function arenaTick(dt) {
   const a=W.arena;
   if (!a || !a.root.visible) return;
   const t=W.laneClock.value, zone=G.zones[1], u=a.ring.material.uniforms;
+  // The host sends the trolley position at the snapshot rate. Only its
+  // visual follows smoothly. Capture tests always use the authoritative point.
+  const follow=G.mode==='trolley' && NET.role==='guest' && dt && Math.abs(zone.z-a.root.position.z)<2.5;
+  a.root.position.set(zone.x,0,follow?lerp(a.root.position.z,zone.z,1-Math.exp(-dt*17)):zone.z);
+  a.ring.scale.set(zone.r,1,zone.r);
   const dx=zone.x-G.camera.position.x, dz=zone.z-G.camera.position.z;
   const d=Math.sqrt(dx*dx+dz*dz);
   // The marker fills the skyline on approach. Let the fight take priority
   // as the player walks underneath, including when looking up to aim.
   const scale=clamp((d-2)/15,.25,1);
-  a.crown.visible=d>2;
-  a.crown.position.y=6.25+.145*Math.sin(2.5*t);
-  a.crown.rotation.set(.17+.06*Math.cos(2*t),t*.72,.16*Math.sin(1.4*t),'ZXY');
-  a.crown.scale.setScalar(1.16*scale);
+  if(!a.parade?.carrier){
+    a.crown.visible=d>2;
+    a.crown.position.set(0,6.25+.145*Math.sin(2.5*t),0);
+    a.crown.rotation.set(.17+.06*Math.cos(2*t),t*.72,.16*Math.sin(1.4*t),'ZXY');
+    a.crown.scale.setScalar(1.16*scale);
+  }
   u.outside.value=clamp((d-zone.r)/5,0,1);
   a.tint.setHex(zone.owner<0?0xffc339:zone.owner===MT?0xddff35:0xff534d);
   if(a.owner===-2) u.tint.value.copy(a.tint);
   else u.tint.value.lerp(a.tint,1-Math.exp(-dt*15));
   a.owner=zone.owner;
+  paradeTick(a,dt,t,d);
   const change=1-Math.exp(-dt*14);
   const k=G.chaos==='dark' ? .055 : 1;
   setArenaPower(Math.abs(k-W.power.value)<.005?k:lerp(W.power.value,k,change));

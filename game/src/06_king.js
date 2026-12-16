@@ -3,12 +3,21 @@ const KING_LIMIT=90, KING_GOAL=30;
 const STREET_EVENTS = {
   bus: ['N69 incoming','Get clear of the amber lane!','bus'],
   food: ['Free chicken','Grab a bag to get your health back.','heal'],
-  dark: ['Council cuts','Lights out. Follow the crown.','shutter'],
+  dark: ['Council cuts','Lights out. Follow the marker.','shutter'],
   reset: ['Absolute scenes','Everyone gets their special back.','ult'],
   ice: ['Slippery when wet','Mind the ice. Leave room to brake.','screech'],
   double: ['Last orders','Double points for the last 15 seconds.','bell']
 };
 function planKing() {
+  if(G.mode!=='king'){
+    const bag=[];
+    G.events=[30,60,90,107,124,141,157,171].map((at,i)=>{
+      if(!bag.length) bag.push('bus','food','ice','reset','dark');
+      const index=i===0 && G.intro ? 0 : Math.floor(rnd(bag.length));
+      return {at,kind:bag.splice(index,1)[0]};
+    });
+    G.nextEvent=0;G.busT=999;return;
+  }
   const choices=['food','bus','dark','reset','ice'];
   // Put the bus in the opening round so the new player sees the lane warning.
   const draws=[];
@@ -26,7 +35,7 @@ function kingMeal(x,z,delay) {
       if(h.t<.78+delay) return;
       const winner=G.heroes.find(u=>u.alive && u.hp<u.maxHp && hyp(u.x-x,u.z-z)<h.r);
       if (!winner) return;
-      h.life=0; const health=winner.hp;
+      h.life=0; winner.stats.meals++; const health=winner.hp;
       heal(winner, winner.maxHp*.48);
       fxBurst(x,.8,z,15,0xb2fc4b,4,.5,.13);
       sfxAt('heal',x,z);
@@ -38,7 +47,9 @@ function kingRain() {
   const angle=rnd(TAU);
   for(let i=0;i<6;i++) {
     const a=angle+TAU*i/6,r=i%2?6.2:10.8;
-    kingMeal(Math.sin(a)*r,Math.cos(a)*r,i*.075);
+    const z=G.zones[1];
+    const x=clamp(z.x+Math.sin(a)*r,-7,7), f=z.z+Math.cos(a)*r;
+    kingMeal(pointBlocked(x,.5,f)?0:x,f,i*.075);
   }
 }
 function kingEvent(kind) {
@@ -57,20 +68,9 @@ function kingEvent(kind) {
   }
 }
 function updateKing(dt) {
-  for (const h of G.heroes) if (!h.alive && (h.respawnT-=dt)<=0) respawnHero(h);
-  const z=G.zones[1], prev=z.owner;
-  z.p0=z.p1=0;
-  for(const h of G.heroes) {
-    if(!h.alive || hyp(h.x,h.z)>z.r) continue;
-    if(h.team===0)z.p0++;else z.p1++;
-    h.stats.circle=(h.stats.circle||0)+dt;
-  }
-  z.delta=z.p0-z.p1;
-  z.owner=z.delta>0?0:z.delta<0?1:-1;
-  z.prog=Math.sign(z.delta);
+  const z=countCircle(dt);
   if(z.owner>=0){
     const t=z.owner;
-    if(prev!==t) viewEv('lead',t);
     const prevPoints=G.held[t];
     // Keep partial seconds on a change of possession. Display whole points.
     const step=Math.min(dt, Math.max(0,KING_LIMIT-(G.time-dt)));
@@ -91,10 +91,15 @@ function updateKing(dt) {
     }
     return;
   }
+  streetEvents();
+}
+function streetEvents() {
   if (G.time>=G.chaosEnd) G.chaos='';
   const event=G.events[G.nextEvent];
   if(!event) return;
   const until=event.at-G.time;
+  // The N69 crosses the junction. Don't warn about a distant bus during a siege.
+  if(!event.warned && until<=3.25 && event.kind==='bus' && Math.abs(G.zones[1].z)>14) event.kind='food';
   if(until<=0){
     G.nextEvent++; G.busT=999; kingEvent(event.kind);
   } else if(until<=3.25) {
@@ -102,7 +107,8 @@ function updateKing(dt) {
     if(!event.warned){
       event.warned=true;
       const [label,desc]=STREET_EVENTS[event.kind];
-      viewEv('banner',label+' in 3',desc,'#ffd250',2.6,'bell');
+      const hint=event.at===60 && G.mode!=='king' && event.kind!=='bus'?'Specials recharge faster from here.':desc;
+      viewEv('banner',label+' in 3',hint,'#ffd250',2.6,'bell');
     }
   }
 }
@@ -111,7 +117,7 @@ function kingReady(dt,guest) {
   const n=Math.ceil(G.countdown);
   if(n!==G.beat){
     G.beat=n; sfx(n?'click':'capture');
-    if(!n) say('Run those ends!');
+    if(!n) sfx('push',.4);
   }
   for(const h of G.heroes){
     h.mesh.position.set(h.x,h.y,h.z);h.mesh.rotation.y=h.yaw;
@@ -134,7 +140,7 @@ function kingReady(dt,guest) {
 }
 function kingVisuals(dt) {
   arenaTick(dt);
-  impactTick(G.over ? dt*.33 : dt);
+  impactTick(dt);
   for (const h of NET.role==='guest'? NET.haz.values():G.hazards) {
     if(h.mtype!=='lunch'||!h.model)continue;
     const k=clamp((h.t-h.delay)/.78,0,1);
@@ -143,6 +149,6 @@ function kingVisuals(dt) {
   }
 }
 function roundMVP() {
-  const weight=h=>h.stats.kills*3+Math.round(h.stats.dmg)/300+(G.king?Math.round((h.stats.circle||0)*10)/10:h.stats.caps*6+h.stats.youts*.25);
+  const weight=h=>h.stats.kills*3+Math.round(h.stats.dmg)/300+(G.king?Math.round((h.stats.circle||0)*10)/10+h.stats.caps*(G.mode==='crown'?16:5):h.stats.caps*6+h.stats.youts*.25);
   return G.heroes.reduce((a,h)=>weight(h)>weight(a)?h:a);
 }

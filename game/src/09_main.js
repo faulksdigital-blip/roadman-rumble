@@ -17,8 +17,9 @@ function clearMatch() {
 function startMatch(mp) {
   closeDialog(); document.activeElement?.blur();
   auInit(); musicStart(); clearMatch();
-  G.king = mp ? !!mp.king : APP.mode==='king';
-  G.rush = !G.king && (mp ? !!mp.rush : APP.mode==='rush');
+  G.mode=mp ? mp.mode : APP.mode;
+  if(!Object.hasOwn(MODE_NAMES,G.mode)) G.mode='ends';
+  G.king=G.mode!=='war';
   G.slowMoment=0; G.finishBeat=false; G.casual=G.king&&!mp&&APP.set.rivals==='soft';
   G.countdown=G.king?3:0; G.beat=-1; G.chaos=''; G.chaosEnd=0; G.intro=false;
   if(G.casual){
@@ -42,11 +43,11 @@ function startMatch(mp) {
   G.gangs = [g0, g1];
   dressWorld(g0, g1);
   G.zones = W.zones.map((z) => ({ i: z.i, x: z.x, z: z.z, r: z.r, owner: z.i === 0 ? 0 : z.i === 2 ? 1 : -1, prog: z.i === 0 ? 1 : z.i === 2 ? -1 : 0, p0: 0, p1: 0, delta: 0 }));
-  if(G.king) G.zones[1].r=11;
+  initRoute();
   G.zones.forEach(paintZone);
   G.obj = [teamObjective(0), teamObjective(1)];
   G.money = [260, 260]; G.income = [0, 0]; G.bleed = [0, 0]; G.bleedLead = 0; G.lastOrders = false; G.time = 0; G.wave = 0; G.waveT = 3; G.busT = 48; G.busWarned = false; G.cmdT = 20; G.hqWarnT = [-99, -99];
-  G.over = false; G.paused = false; G.shake = 0;
+  G.winner=-1; G.over = false; G.paused = false; G.shake = 0;
   if(G.king){
     G.obj=[1,1];planKing();
     G.hq=[0,1].map(team=>({team,kind:'hq',alive:false,hp:1,maxHp:1}));
@@ -105,27 +106,18 @@ function startMatch(mp) {
     for (const h of g1.heroes) spawnHero(h, 1, false);
   }
   for (const h of G.heroes){
-    h.stats.circle=0;
+    h.stats.circle=h.stats.meals=h.dodgeCd=h.dodgeT=0;
     if (h===G.player && !mp?.guest) h.look=equippedLook(h.def.id);
     dressFighter(h,h.look);
   }
   setupArena();
-  if (G.rush) {
-    G.busT = 19;
-    for (const h of G.heroes) { h.ult = 60; h.cdQ = h.cdE = 0; }
-  }
   CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = -0.045; CAM.cur = CAM.dist; CAM.wobble = 0;
   hudSetup();
   show('#menu', false); show('#end', false); show('#pause', false); show('#lobby', false); show('#hud', true);
   G.running = true; APP.state = 'game'; APP.last = performance.now();
   if (!G.auto) requestLock();
   const mine = gangOf(MT), theirs = gangOf(1 - MT);
-  if(G.king){ say('Get in the circle. Thirty points wins.'); return; }
-  if (G.rush) {
-    hudBanner('Junction Rush', 'Hold B for 30 seconds in total. Most time wins at the buzzer.', mine.css, 3.6);
-    after(7, () => hudHint('Take their flag down to stop their clock. Keep going to start yours.', 4.5));
-    return;
-  }
+  if(G.king){ say(INTRO_LINES[G.mode]); return; }
   hudBanner(mine.code + ' vs ' + theirs.code, 'Take the junction. Push through to their ' + theirs.hqShort + '.', mine.css, 3.2);
   after(7, () => hudHint('Press 1 to 4 to put up defences near your shop or a block you hold', 6));
   after(16, () => hudHint('Stand in the ring to take a block. Hold more blocks than them and their shop bleeds custom.', 7));
@@ -141,6 +133,7 @@ function endMatch(winner) {
     try { localStorage.setItem('rr-king-complete','1'); } catch {}
   }
   G.winner=winner;
+  if(G.king) finishStreet(winner);
   for (const u of G.heroes) if(u.alive&&u.team===winner)u.anim.cheer=2.4;
   const reward=G.auto?'':lockerAward(won,best===G.player);
   G.over = true; G.won = won; IN.fire = IN.alt = false; NET.fire = false;
@@ -152,22 +145,7 @@ function endMatch(winner) {
     closeDialog(); show('#pause',false);
     saveResult(won);
     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { /* ignore */ }
-    const u = G.player, st = u.stats, m = Math.floor(G.time / 60), s = Math.floor(G.time % 60);
-    $('#end-title').textContent = won ? 'You run these endz' : 'You got moved out';
-    $('#end').className = 'sheet ' + (won ? 'won' : 'lost');
-    $('#end-sub').textContent = pick(won ? BANTER.win : BANTER.lose);
-    $('#end-stats').innerHTML = [['Time on road', m + ':' + (s < 10 ? '0' : '') + s], ['KOs', st.kills], ['Deaths', st.deaths], ['Youts', st.youts],
-      ['Damage', Math.round(st.dmg).toLocaleString('en-GB')], ['Blocks taken', st.caps], ['Defences', st.built], ['Wave', G.wave]]
-      .map((r) => '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>').join('');
-    $('#mvp').textContent='MVP  /  '+(best===G.player?'You':best.name);
-    $('#award').textContent=reward;
-    if(G.king){
-      $('#end-title').textContent=won?'King of the Ends':'Dethroned';
-      $('#end-sub').textContent='Your crew  '+Math.floor(G.held[MT])+'  –  '+Math.floor(G.held[1-MT])+'  Rivals';
-      $('#end-stats').innerHTML=[['Time in circle',Math.floor(st.circle||0)+'s'],['Knockouts',st.kills],['Knocked out',st.deaths],['Match time',m+':'+String(s).padStart(2,'0')]].map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('');
-    }
-    $('#again').textContent = NET.role ? 'Back to the lobby' : 'Run it back';
-    $('#change').textContent = NET.role ? 'Leave the room' : 'Change fighter';
+    renderResult(won,best,reward);
     show('#hud', false); show('#end', true);
   }, 1650);
 }
@@ -192,9 +170,10 @@ function stepGame(dt) {
       }
     }
     for (let i = 0; i < us.length; i++) { const u = us[i]; if (u.alive && !u.isStatic) moveUnit(u, dt); }
+    if(G.king) smashStep(dt);
     separateUnits();
     updateProjs(dt); updateHazards(dt); updateVehicles(dt);
-    if(G.king)updateKing(dt);else{updateZones(dt);updateMatch(dt);}
+    if(G.king)updateStreet(dt);else{updateZones(dt);updateMatch(dt);}
     let dead = false;
     for (let i = 0; i < us.length; i++) {
       const u = us[i];
@@ -240,10 +219,7 @@ function frame(now) {
     return;
   }
   APP.frameN++;
-  if(G.slowMoment>0&&!NET.inMatch&&!G.over){
-    G.slowMoment-=dt;
-    dt*=.36;
-  }
+  if(G.over && G.king) dt=finishMotion(dt);
   if (NET.role === 'guest' && NET.inMatch) guestStep(dt);
   else stepGame(dt);
   if(G.king)kingVisuals(dt);

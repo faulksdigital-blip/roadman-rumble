@@ -343,6 +343,8 @@ function applyStun(u, t) { if (isImmune(u)) return; u.stunT = Math.max(u.stunT, 
 function applyBurn(u, dps, t, src) { u.burnDps = Math.max(u.burnDps, dps); u.burnT = Math.max(u.burnT, t); u.burnSrc = src; }
 function knock(u, dx, dz, force, up = 0) {
   if (isImmune(u)) return; const d = hyp(dx, dz) || 1;
+  if (G.king && u.dodgeT>0) return;
+  if (lateStreet() && force>6) force*=1.28;
   if (G.casual && u === G.player && force>6) force *= G.intro ? .64 : .83;
   if (u.remote) {
     // Small taps must not keep a guest in forced motion between shots.
@@ -359,13 +361,22 @@ function knock(u, dx, dz, force, up = 0) {
   }
   u.kbx += (dx / d) * force; u.kbz += (dz / d) * force; if (up) u.vy = Math.max(u.vy, up);
 }
-function hqVulnerable(team) { return !G.king && !G.rush && G.time < GOLDEN_START && (team === 0 ? G.zones[0].owner === 1 : G.zones[2].owner === 0); }
-function speedMul(u) { let m = 1; if (u.slowT > 0) m *= 1 - u.slowAmt; if (u.buffs && u.buffs.speedT > 0) m *= u.buffs.speedMul; return m; }
+function hqVulnerable(team) { return !G.king && G.time < GOLDEN_START && (team === 0 ? G.zones[0].owner === 1 : G.zones[2].owner === 0); }
+function speedMul(u) { let m = G.mode==='crown' && G.route.carrier===u.id ? (G.sudden?1.25:lateStreet()?1:.85) : 1; if (u.slowT > 0) m *= 1 - u.slowAmt; if (u.buffs && u.buffs.speedT > 0) m *= u.buffs.speedMul; return m; }
 function dmgMul(u) { if (!u) return 1; let m = u.dmgBase || 1; if (u.buffs && u.buffs.dmgT > 0) m *= u.buffs.dmgMul; return m; }
 function creditOf(src) { return src && src.owner ? src.owner : src; }
 
 function damage(t, amt, src, o) {
   if (!t.alive || G.over || (G.king && t.kind === 'hq')) return 0;
+  if (G.king && t.dodgeT>0) {
+    if(!t.evaded) {
+      t.evaded=true;
+      floatText(t.x,t.y+2.3,t.z,'PERFECT DODGE','#dfff58',18,.66);
+      if(t.human) viewEv('snd',t.id,'bell');
+      t.cdQ=Math.max(0,t.cdQ-1);
+    }
+    return 0;
+  }
   if (G.king && G.intro && t === G.player) amt *= .69;
   if (t.kind === 'hq' && !hqVulnerable(t.team)) {
     if (G.time - (t.lastTing || 0) > 0.5) { t.lastTing = G.time; const p = targetPoint(t, src); floatText(p[0], 4, p[2], 'SHUTTERS DOWN', '#cfd8e6', 16, 0.8); sfxAt('shutter', p[0], p[2], 0.8); const cc = creditOf(src); if (cc && cc.human) viewEv('hint', cc.id, 'Their shutters stay down until you hold the block on their doorstep'); }
@@ -409,7 +420,7 @@ function killUnit(u, src) {
     explodeFx(u.x, 1, u.z, 3.5, 0xffa040); removeUnitMesh(u);
     viewEv('towerdead', c && c.id || 0, nameOf(c), c ? c.team : -1, u.name, u.team);
   } else if (u.kind === 'hero') {
-    u.stats.deaths++; u.streak = 0; u.respawnT = G.king ? 3 : G.rush ? 3.5 : !u.human && G.botTeam[u.team] ? G.diff.respawn : 7; u.dash = null;
+    u.stats.deaths++; u.streak = 0; u.respawnT = G.king ? (lateStreet()?1.8:3) : !u.human && G.botTeam[u.team] ? G.diff.respawn : 7; u.dash = null;
     fxBurst(u.x, 1.2, u.z, 24, gangOf(u.team).color, 7, 0.7, 0.3); fxSmoke(u.x, 1, u.z, 10, 0x777777, 1.4, 0.8, 1.0);
     if (!G.king) floatText(u.x, u.y + 2.6, u.z, pick(u.def.lines.death), '#ffffff', 17, 2);
     u.mesh.visible = false; sfxAt('dead', u.x, u.z, 0.8);
@@ -439,6 +450,7 @@ function explodeFx(x, y, z, r, hexn = 0xffb040) {
 }
 // damage every enemy of `team` within r. team -1 hits everyone.
 function blast(x, y, z, r, dmg, team, src, o = {}) {
+  if(G.king) smashBlast(x,y,z,r);
   if (!o.noFx) explodeFx(x, y, z, r, o.color);
   for (const u of G.units) {
     if (!u.alive || (team >= 0 && u.team === team)) continue;
@@ -633,6 +645,11 @@ function updateVehicles(dt) {
 // ---------------------------------------------------------------- per-frame unit upkeep
 function moveUnit(u, dt) {
   const ox = u.x, oz = u.z;
+  if(u.dodgeT>0){
+    const push=18*Math.min(dt,u.dodgeT);
+    u.x+=u.evadeX*push; u.z+=u.evadeZ*push;
+    u.dodgeT=Math.max(0,u.dodgeT-dt);
+  }
   u.x += (u.vx + u.kbx) * dt; u.z += (u.vz + u.kbz) * dt;
   const k = G.king ? Math.exp(-dt * (G.chaos === 'ice' ? 2.9 : 4.6)) : Math.max(0, 1 - dt * 5);
   u.kbx *= k; u.kbz *= k;
@@ -680,11 +697,13 @@ function tickHero(u, dt) {
   for (const k of ['speedT', 'dmgT', 'drT', 'stealthT', 'rateT', 'healT']) if (b[k] > 0) b[k] -= dt;
   if (b.healT > 0) heal(u, b.healRate * dt);
   u.fireCd = u.fireCd > 0 ? u.fireCd - dt : 0;
-  if (u.cdQ > 0) u.cdQ -= dt; if (u.cdE > 0) u.cdE -= dt;
-  u.ult = Math.min(100, u.ult + dt * (G.rush ? 1.5 : 0.55));
+  if (u.dodgeCd>0) u.dodgeCd=Math.max(0,u.dodgeCd-dt);
+  const recharge=G.king && G.time>=60 ? (lateStreet()?1.7:1.33) : 1;
+  if (u.cdQ > 0) u.cdQ -= dt*recharge; if (u.cdE > 0) u.cdE -= dt;
+  u.ult = Math.min(100, u.ult + dt * 0.55);
   if (u.reloadT > 0) { u.reloadT -= dt; if (u.reloadT <= 0) { u.ammo = u.def.weapon.mag; } }
   // home turf: stood by your own shop you patch up and reload
-  const s = sideOf(u.team), nearBase = Math.abs(u.z - s * spawnLine()) < (G.king ? 6 : 14) && Math.abs(u.x) < 30;
+  const s = sideOf(u.team), nearBase = Math.abs(u.z - s * (G.king && G.mode!=='king'?46:spawnLine())) < (G.king ? 6 : 14) && Math.abs(u.x) < 30;
   if (nearBase && u.hp < u.maxHp && G.time - u.lastHurtT > 3) { heal(u, u.maxHp * 0.22 * dt); if (Math.random() < dt * 6) fxBurst(u.x, u.y + 1, u.z, 1, 0x7dff8a, 1.2, 0.5, 0.18, -3); }
   else if (G.time - u.lastHurtT > 6 && u.hp < u.maxHp) heal(u, 14 * dt);
   // rewind history for MC Pull-Up
@@ -705,8 +724,8 @@ function tickHero(u, dt) {
 }
 function respawnHero(u) {
   const s = sideOf(u.team);
-  u.alive = true; u.hp = u.maxHp; u.x = G.king ? rnd(-3.2, 3.2) : u.isPlayer ? 0 : rnd(-5, 5); u.z = s * (spawnLine() + (G.king ? 0 : rnd(-1, 3))); u.y = 0; u.vx = u.vz = u.vy = u.kbx = u.kbz = 0;
-  if (G.king) { u.nextTap = u.forceT = 0; u.onGround = true; u.cdQ = Math.min(u.cdQ, 1.5); }
+  u.alive = true; u.hp = u.maxHp; u.x = G.king ? rnd(-3.2, 3.2) : u.isPlayer ? 0 : rnd(-5, 5); u.z = G.king ? streetSpawn(u.team) : s * (spawnLine() + rnd(-1,3)); u.y = 0; u.vx = u.vz = u.vy = u.kbx = u.kbz = 0;
+  if (G.king) { resolveCircle(u); u.dodgeT=u.dodgeCd=u.nextTap=u.forceT=0; u.onGround = true; u.cdQ = Math.min(u.cdQ, 1.5); }
   u.slowT = u.stunT = u.burnT = 0; u.ammo = u.def.weapon.mag; u.reloadT = 0; u.yaw = u.team === 0 ? Math.PI : 0; u.mesh.visible = true; u.ai.target = null; u.ai.mode = 'push';
   u.hist.length = 0; u.histT = 0;
   u.blindT = u.burnAcc = u.burnDps = u.fireCd = u.barkT = u.flashT = 0;
