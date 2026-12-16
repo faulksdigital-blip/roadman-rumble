@@ -689,7 +689,10 @@ function streetFurniture(stat,bake,cards,random) {
 }
 
 function buildWorld(scene) {
-  const stat = new THREE.Group();   // everything merged into a few meshes at the end
+  const stat = new THREE.Group();
+  // Keep just the four affected frontages in a switchable batch.
+  const original=new THREE.Group(), high=new THREE.Group();
+  W.blocks={old:[],ends:[],active:false};
   let seed = 0xd06e71;
   const random = () => { seed = (Math.imul(seed,1664525)+1013904223) >>> 0; return seed / 4294967296; };
   const noise = laneNoise(random), cards = [], bake = laneRadiance(noise);
@@ -741,7 +744,20 @@ function buildWorld(scene) {
       const three = [shopList[si++ % 12], shopList[si++ % 12], shopList[si++ % 12]];
       building(e * 22, Z(81), 24, 18, 7.2, 'blank', { variant: v, [face]: shopsMat(e * s > 0 ? three : three.reverse(), v) });
       building(e * 27, Z(56), 14, 22, 46 + (v % 2) * 6, 'tower', { variant: v });
-      building(e * 22, Z(28.5), 24, 23, 15, 'slab', { variant: v });
+      const start=stat.children.length;
+      const block=building(e * 22, Z(28.5), 24, 23, 15, 'slab', { variant: v });
+      W.blocks.old.push(block.col);
+      const batch=stat.children.slice(start);
+      original.add(...batch);
+      for(const item of batch){
+        if(item===block.mesh){
+          // Retain the flats, but expose the shops below them.
+          const top=item.clone();top.scale.y=7.2;top.position.y=11.4;
+          const geo=top.geometry=GEO.box.clone(), uv=geo.attributes.uv;
+          for(let j=0;j<uv.count;j++) uv.setY(j,.52+.48*uv.getY(j));
+          high.add(top);
+        }else if(item.position.y>=8.1)high.add(item.clone());
+      }
       building(e * 51.5, Z(21.5), 11, 29, 9, 'terrace', { variant: v });
       building(e * 51.5, Z(51), 11, 30, 3.4, 'garage', { variant: v });
       building(e * 51.5, Z(81), 11, 30, 14.5, 'slab', { variant: v + 1 });
@@ -756,7 +772,7 @@ function buildWorld(scene) {
       banner(zi, e * 19.86, 24, Z(56), 5.5, 14, rotIn);
       banner(1, e * 22, 9.4, Z(16.86), 3.6, 9, s > 0 ? Math.PI : 0);
       blockSign(ZONE_NAMES[zi], e * 18.93, 4.37, Z(56), rotIn);
-      const np = PL(3.6, 1.2, plate, e * 9.83, 2.01, Z(20)); np.rotation.y = rotIn; stat.add(np);
+      const np = PL(3.6, 1.2, plate, e * 9.83, 2.01, Z(20)); np.rotation.y = rotIn; original.add(np);
       const nb = PL(2.2, 0.95, noBall, e * 19.84, 2.2, Z(48.5)); nb.rotation.y = rotIn; stat.add(nb);
       // washing lines over the back alleys
       for (const z of [24, 31, 76, 84]) {
@@ -781,7 +797,7 @@ function buildWorld(scene) {
       put(wheelieBin(pick([0x2f5d3a, 0x1f4d7a, 0x5a3a2a])), e * 35.2, Z(30), 0, [0.7, 0.8, 1.1]); put(wheelieBin(0x2f5d3a), e * 35.2, Z(31.2), 0.2, [0.7, 0.8, 1.1]);
       put(wheelieBin(0x1f4d7a), e * 44.8, Z(72), 0, [0.7, 0.8, 1.1]);
       put(mattressModel(), e * 45.5, Z(58), e > 0 ? -Math.PI / 2 : Math.PI / 2, [0.6, 1.5, 2.0]);
-      put(coneModel(), e * 7.2, Z(46), 0); put(coneModel(), e * 6.8, Z(12.5), 0);
+      put(coneModel(), e * 7.2, Z(46), 0); original.add(put(coneModel(), e * 6.8, Z(12.5), 0));
     }
     // asymmetric dressing per half
     put(park(0xb3261e), 4.9, Z(30), s > 0 ? 0 : Math.PI, [1.95, 4.4, 1.5]);
@@ -829,6 +845,9 @@ function buildWorld(scene) {
 
   streetFurniture(stat,bake,cards,random);
   W.scenery = mergeStatic(stat);
+  W.blocks.facade=mergeStatic(original);
+  W.blocks.upper=high;
+  W.scenery.add(W.blocks.facade);
   scene.add(W.scenery);
 
   // Capture rings share the same reticle texture. Keep the road visible through

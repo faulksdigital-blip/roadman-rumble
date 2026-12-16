@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------- match lifecycle
 function clearMatch() {
-  resetArena(); resetImpacts(); resetPlayerView(); G.busDir = 1;
+  resetArena(); resetCrossroads(); resetImpacts(); resetPlayerView(); G.busDir = 1;
   APP.round = (APP.round || 0) + 1;
   for (const u of G.units) removeUnitMesh(u);
   for (const p of G.projs) G.scene.remove(p.mesh);
@@ -110,7 +110,9 @@ function startMatch(mp) {
     if (h===G.player && !mp?.guest) h.look=equippedLook(h.def.id);
     dressFighter(h,h.look);
   }
+  if(G.mode==='ends') setCrossroads();
   setupArena();
+  if(G.mode==='ends')resetEndsNavigation();
   CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = -0.045; CAM.cur = CAM.dist; CAM.wobble = 0;
   hudSetup();
   show('#menu', false); show('#end', false); show('#pause', false); show('#lobby', false); show('#hud', true);

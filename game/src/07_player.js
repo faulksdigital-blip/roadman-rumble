@@ -14,7 +14,7 @@ function resetPlayerInput() {
 }
 function resetPlayerView() {
   resetPlayerInput();
-  CAM.tracked = null; CAM.aimUnit = null;
+  CAM.tracked = null; CAM.aimUnit = null; CAM.coverBlocked = false;
   CAM.zoomK = CAM.sprintK = CAM.recoil = CAM.bob = CAM.landing = CAM.lean = CAM.wobble = CAM.stride = 0;
   CAM.side = CAM.shoulder = 1;
   IN.tauntT = 0; G.hurtDir = null; G.hurtAt = -10; G.shake = 0;
@@ -76,7 +76,13 @@ function bindInput() {
     if (G.king && !['Space','KeyC','KeyQ','KeyT'].includes(e.code)) return;
     switch (e.code) {
       case 'Space': IN.jumpBuffer = 0.14; break;
-      case 'KeyC': CAM.shoulder *= -1; break;
+      case 'KeyC':
+        CAM.shoulder *= -1;
+        if(G.mode==='ends') {
+          hudHint(CAM.shoulder>0?'Right shoulder':'Left shoulder',.85);
+          updateCamera(0);
+        }
+        break;
       case 'KeyQ': if (!playerCast('q')) sfx('nope', 0.6); break;
       case 'KeyE': if (!playerCast('e')) sfx('nope', 0.6); break;
       case 'KeyF': case 'KeyX': if (!playerCast('ult')) sfx('nope', 0.6); break;
@@ -100,7 +106,7 @@ function bindInput() {
   document.addEventListener('mousemove', (e) => {
     IN.mx = e.clientX / Math.max(1, innerWidth);
     if (!G.running || G.paused || G.over || !(IN.locked || IN.fallback) || (G.king && G.countdown > 0)) return;
-    const friction = G.king && IN.fire && CAM.aimUnit && Math.abs(e.movementX) < 18 ? .87 : 1;
+    const friction = G.king && !(G.mode==='ends' && IN.alt) && IN.fire && CAM.aimUnit && Math.abs(e.movementX) < 18 ? .87 : 1;
     const s = 0.0023 * CAM.sens * (1 - CAM.zoomK * 0.5) * friction;
     CAM.yaw -= (e.movementX || 0) * s; CAM.pitch = clamp(CAM.pitch - (e.movementY || 0) * s, -1.15, 1.05);
   });
@@ -139,7 +145,7 @@ function bindInput() {
 function playerCast(slot) {
   const u = G.player;
   if (G.king && (G.countdown > 0 || slot !== 'q')) return false;
-  if (G.king && (CAM.tracked !== u || CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch)) {
+  if (G.king && (CAM.tracked !== u || CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch || (G.mode==='ends' && IN.alt!==CAM.lastFocus))) {
     u.yaw = CAM.yaw;
     updateCamera(0);
   }
@@ -221,7 +227,9 @@ function updatePlayer(dt) {
   const sp = u.speed * (guest ? u.netSm : speedMul(u)) * (sprint ? 1.42 : 1) * (1 - CAM.zoomK * 0.35);
   if (m > 0) { mx = mx / m * sp; mz = mz / m * sp; }
   const ice = G.king && G.chaos === 'ice' && u.onGround;
-  const grip = ice ? (m ? 3.1 : 1.65) : u.onGround ? (m ? 19 : 26) : 5;
+  // Let players brake in the air to land on either of the narrow lifts.
+  const airGrip = G.mode==='ends' ? (m ? 7.5 : 13) : 5;
+  const grip = ice ? (m ? 3.1 : 1.65) : u.onGround ? (m ? 19 : 26) : airGrip;
   const acc = 1 - Math.exp(-dt * grip);
   u.vx = lerp(u.vx, mx, acc); u.vz = lerp(u.vz, mz, acc);
   IN.grace = u.onGround ? 0.085 : Math.max(0, (IN.grace || 0) - dt);
@@ -232,7 +240,7 @@ function updatePlayer(dt) {
   u.sprinting = sprint; u.alwaysAim = !sprint;
   if (firing) {
     // A press that arrived with a mouse flick uses this frame's orientation.
-    if (!guest && u.fireCd <= 0 && u.reloadT <= 0 && (CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch)) updateCamera(0);
+    if (!guest && u.fireCd <= 0 && u.reloadT <= 0 && (CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch || (G.mode==='ends' && IN.alt!==CAM.lastFocus))) updateCamera(0);
     if (guest) {
       NET.fire = true; u.anim.aimT = 0.5;
       // Keep a single click latched until the next input packet.
@@ -252,7 +260,8 @@ function shotImpulse(u) {
 // onto the sightline, then favour the closest visible silhouette to the dot.
 function kingAimAssist(u, prev, dx, dy, dz, wall) {
   const eye = CAM.pos, muzzle = muzzleOf(u), w = KING_THROWS[u.def.id];
-  const margin = (G.intro ? .157 : G.casual ? .122 : .079) * (1 - .48 * CAM.zoomK);
+  const ends=G.mode==='ends';
+  const margin = (G.intro ? .157 : G.casual ? .122 : .079) * (1 - .48 * CAM.zoomK) * (ends ? .66 : 1);
   let best = null, score = 1;
   for (const e of G.heroes) {
     if (e.team === u.team || !e.alive || !e.mesh.visible) continue;
@@ -265,7 +274,13 @@ function kingAimAssist(u, prev, dx, dy, dz, wall) {
     // Mild hysteresis avoids flickering between overlapping fighters.
     const miss = hyp(side,up) / Math.min(G.casual?3:2.35, margin * along + .18);
     const cost = miss * (prev === e ? .81 : 1) + along * .001;
-    if (cost >= score || !losClear(muzzle[0],muzzle[1],muzzle[2],e.x,e.y + e.h*.59,e.z)) continue;
+    if (cost >= score) continue;
+    // Looking over a stall does not make someone behind it a valid lock.
+    const height=e.y+e.h*.59;
+    if(ends) {
+      if(!clearSightline(eye.x,eye.y,eye.z,e.x,height,e.z) ||
+         !clearSightline(...muzzle,e.x,height,e.z)) continue;
+    } else if(!losClear(...muzzle,e.x,height,e.z)) continue;
     best = e; score = cost;
   }
   if (!best) return false;
@@ -274,13 +289,43 @@ function kingAimAssist(u, prev, dx, dy, dz, wall) {
   const vx = NET.role === 'guest' ? clamp((best.tx - best.x)*12,-8,8) : best.vx;
   const vz = NET.role === 'guest' ? clamp((best.tz - best.z)*12,-8,8) : best.vz;
   CAM.aimUnit = best;
-  CAM.aim = aimAt(u, best.x + vx*t, best.y + best.h*.59, best.z + vz*t);
+  const y=best.y+best.h*.59, x=best.x+vx*t, z=best.z+vz*t;
+  CAM.aim = ends && !clearSightline(...muzzle,x,y,z) ? aimAt(u,best.x,y,best.z) : aimAt(u,x,y,z);
   return true;
 }
 
+function clearSightline(x,y,z,tx,ty,tz) {
+  const dx=tx-x, dy=ty-y, dz=tz-z, d=hyp(dx,dy,dz);
+  return d<.001 || rayWorld(x,y,z,dx/d,dy/d,dz/d,d)>=d-.025;
+}
+// Sweep the edges of the lens as well as the centre. Testing from the
+// shoulder pivot outwards keeps the view on this side of narrow posts.
+function endsCameraDistance(px,py,pz,dx,dy,dz,rx,rz,want) {
+  const bx=-dx, by=.27/want-dy, bz=-dz;
+  let limit=rayWorld(px,py,pz,bx,by,bz,want+.28);
+  for (const side of [-.235,.235]) {
+    const x=px+rx*side, z=pz+rz*side;
+    limit=rayWorld(x,py-.18,z,bx,by,bz,limit);
+    limit=rayWorld(x,py+.125,z,bx,by,bz,limit);
+  }
+  // Avoid burying the camera inside the crew while turning in narrow alleys.
+  for (const h of G.heroes) {
+    if(!h.alive || h===G.player) continue;
+    const x=h.x-px,z=h.z-pz, planar=bx*bx+bz*bz;
+    const along=(x*bx+z*bz)/planar, lateral=x*rx+z*rz;
+    const radius=h.r+.17;
+    if(along<=0 || along>limit+radius || Math.abs(lateral)>=radius) continue;
+    const edge=Math.sqrt((radius*radius-lateral*lateral)/planar);
+    const y=py+by*along;
+    if(y>=h.y-.2 && y<h.y+h.h+.16) limit=Math.min(limit,along-edge+.28);
+  }
+  return clamp(limit-.28,.045,want);
+}
 function updateCamera(dt) {
   const u = G.player, cam = G.camera;
-  CAM.lastYaw = CAM.yaw; CAM.lastPitch = CAM.pitch;
+  const ends=G.mode==='ends';
+  CAM.lastYaw = CAM.yaw; CAM.lastPitch = CAM.pitch; CAM.lastFocus=IN.alt;
+  CAM.coverBlocked=false;
   CAM.zoomK = lerp(CAM.zoomK, IN.alt && u.alive && !G.auto ? 1 : 0, 1 - Math.exp(-dt * 17));
   CAM.sprintK = lerp(CAM.sprintK, (u.sprinting || u.dash || u.flags & 32) && u.alive ? 1 : 0, 1 - Math.exp(-dt * 9));
   CAM.side = lerp(CAM.side, CAM.shoulder, 1 - Math.exp(-dt * 16));
@@ -299,24 +344,37 @@ function updateCamera(dt) {
   const want = lerp(CAM.dist + 0.46 * CAM.sprintK, 2.05, CAM.zoomK);
   let shoulder = (CAM.side * lerp(1.03, 0.7, CAM.zoomK) + (motion ? Math.cos(CAM.stride) * CAM.bob * 0.025 : 0)) * clamp(cam.aspect, 0.65, 1);
   const py = u.y + (u.def.scooter ? 1.46 : 1.71) + bobY;
-  if (pointBlocked(u.x + rx * shoulder, py, u.z + rz * shoulder)) shoulder = 0;
+  if(ends) {
+    const sign=Math.sign(shoulder);
+    const avail=rayWorld(u.x,py,u.z,rx*sign,0,rz*sign,Math.abs(shoulder)+.26);
+    shoulder=sign*Math.max(0,avail-.26);
+  } else if (pointBlocked(u.x + rx * shoulder, py, u.z + rz * shoulder)) shoulder = 0;
   const px = u.x + rx * shoulder, pz = u.z + rz * shoulder;
   // Keep the near plane away from walls on both sides of the camera.
-  let ok = want;
-  for (let d = 0.25; d <= want + 0.24; d += 0.24) {
+  let ok = ends ? endsCameraDistance(px,py,pz,dx,dy,dz,rx,rz,want) : want;
+  if(!ends) for (let d = 0.25; d <= want + 0.24; d += 0.24) {
     const y = py - dy * d + 0.27 * (d / want), x = px - dx * d, z = pz - dz * d;
     if (y < 0.29 || pointBlocked(x, y, z) || pointBlocked(x + rx * 0.2, y, z + rz * 0.2) || pointBlocked(x - rx * 0.2, y, z - rz * 0.2)) {
       ok = Math.max(0.16, d - 0.38); break;
     }
   }
   CAM.cur = ok < CAM.cur ? ok : lerp(CAM.cur, ok, 1 - Math.exp(-dt * 10));
-  if (u.alive) u.mesh.visible = CAM.cur > 0.85;
+  if (u.alive) u.mesh.visible = CAM.cur > 0.85 && !(ends && Math.abs(shoulder)<.35 && CAM.cur<2.25);
   const d = CAM.cur; let cx = px - dx * d, cy = Math.max(0.3, py - dy * d + 0.27 * (d / want)), cz = pz - dz * d;
   if (!motion) G.shake = 0;
   if (G.shake > 0.001) {
-    const s = Math.min(1, G.shake) * 0.123, t = G.time;
+    const s = Math.min(1, G.shake) * 0.123 * (ends ? clamp((d-.18)/1.25,0,1) : 1), t = G.time;
     cx += Math.sin(t * 79) * s; cy += Math.cos(t * 107) * s * 0.72; cz += Math.sin(t * 65) * s;
     G.shake *= Math.exp(-dt * 9);
+  }
+  if(ends && (pointBlocked(cx,cy,cz) || !clearSightline(u.x,py,u.z,cx,cy,cz))) {
+    // A diagonal corner may fit between the two arms of the boom.
+    // Pull straight in to keep the fighter on this side of the obstruction.
+    const ax=cx-u.x,ay=cy-py,az=cz-u.z, length=hyp(ax,ay,az);
+    const safe=rayWorld(u.x,py,u.z,ax/length,ay/length,az/length,length);
+    const k=Math.max(0,(safe-.25)/length);
+    cx=u.x+ax*k;cy=py+ay*k;cz=u.z+az*k;CAM.cur*=k;
+    if(u.alive && CAM.cur<.94)u.mesh.visible=false;
   }
   cam.position.set(cx, cy, cz); cam.lookAt(cx + dx * 10, cy + dy * 10, cz + dz * 10);
   if (motion) cam.rotateZ(Math.sin(G.time * 2.6) * 0.05 * wob + CAM.lean * 0.02);
@@ -324,9 +382,9 @@ function updateCamera(dt) {
   if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, 1 - Math.exp(-dt * 14)); cam.updateProjectionMatrix(); }
   cam.updateMatrixWorld(); // world markers are projected before renderer.render()
   CAM.pos.set(cx, cy, cz); CAM.dir.set(dx, dy, dz);
-  const start = d + 0.12, ox = cx + dx * start, oy = cy + dy * start, oz = cz + dz * start;
-  let t = rayWorld(ox, oy, oz, dx, dy, dz, 150);
-  if (G.king && u.alive && kingAimAssist(u, CAM.aimUnit, dx, dy, dz, t + start)) return;
+  const start = CAM.cur + 0.12, ox = cx + dx * start, oy = cy + dy * start, oz = cz + dz * start;
+  let t = ends ? rayWorld(cx,cy,cz,dx,dy,dz,150+start)-start : rayWorld(ox, oy, oz, dx, dy, dz, 150);
+  if (G.king && u.alive && !(ends && IN.alt) && kingAimAssist(u, CAM.aimUnit, dx, dy, dz, t + start)) return;
   CAM.aimUnit = null;
   for (const e of G.units) {
     if (!e.alive || e.team === u.team || e.kind === 'hq') continue;
@@ -337,6 +395,18 @@ function updateCamera(dt) {
     if (qx * qx + qz * qz < rad * rad && Math.abs(qy) < e.h * 0.55 + 0.1) { t = tc; CAM.aimUnit = e; }
   }
   const ax = ox + dx * t, ay = oy + dy * t, az = oz + dz * t;
-  if (t < 0.85) { Object.assign(CAM.aim, {dx,dy,dz,px:ax,py:ay,pz:az}); }
+  if(ends) {
+    const m=muzzleOf(u);
+    // A clear camera can still be looking over a ledge or around the
+    // opposite side of a stall. Only signal a hit when both lines agree.
+    const obstructed=!clearSightline(...m,ax,ay,az);
+    CAM.coverBlocked=u.alive && (obstructed || (!CAM.aimUnit && t<1.35 && ay>.08));
+    if(CAM.coverBlocked) CAM.aimUnit=null;
+    // Never point a throw backwards into the player when a wall touches the lens.
+    if((ax-m[0])*dx+(ay-m[1])*dy+(az-m[2])*dz<.12) {
+      CAM.aim=aimAt(u,m[0]+dx,m[1]+dy,m[2]+dz);
+    } else CAM.aim=aimAt(u,ax,ay,az);
+  }
+  else if (t < 0.85) { Object.assign(CAM.aim, {dx,dy,dz,px:ax,py:ay,pz:az}); }
   else CAM.aim = aimAt(u, ax, ay, az);
 }

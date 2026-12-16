@@ -56,8 +56,8 @@ const PLAYBOOK = {
   ends:{
     line:'Take the junction. Storm their shop.',
     brief:'Outnumber them in the circle, then follow it to their shop.',
-    rules:'Hold the junction for 8 seconds. You’ve then got 25 seconds to hold their shop for 10. Reach 5 seconds and you keep that progress on future pushes. If time runs out, both crews head back to the middle. After 3 minutes, hold the junction for 3 seconds to win.',
-    tip:'Keep one eye on the timer. If your shop is under attack, keep them out until the push ends.'
+    rules:`Hold the junction for 8 seconds. You’ve then got ${PUSH_SECONDS} seconds to hold their shop for 10. Reach 5 seconds and you keep that progress on future pushes. If time runs out, both crews head back to the middle. After 3 minutes, hold the junction for 3 seconds to win.`,
+    tip:'Hold Tab for routes. Cut through the market or make two jumps onto High Walk.'
   },
   trolley:{
     line:'Walk it straight through their shop.',
@@ -137,6 +137,7 @@ function showRules(mode){
   if (rules) {
     $('#easy-rules .lead-rule').textContent=mode==='ends'?'Outnumber them in the circle, then storm their shop.':rules.line+' '+rules.brief;
     $('#match-rule').textContent=rules.rules;
+    for(const row of $$('#easy-rules .ends-key')) row.hidden=mode!=='ends';
   }
 }
 function bindMenu(){

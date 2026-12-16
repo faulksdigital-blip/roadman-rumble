@@ -78,6 +78,9 @@ function initKingHud(E) {
       <div id="k-teach">
         <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move</span></div>
         <div><svg viewBox="0 0 24 24"><rect x="5" y="1" width="14" height="22" rx="7"/><path d="M12 1v9m-7 0h14"/><path d="M12 1v9H5Q5 1 12 1Z" fill="currentColor"/></svg><span>Aim &amp; hold to attack</span></div>
+        <div class="peek-key"><kbd>RMB</kbd><span>Focus</span></div>
+        <div class="peek-key"><kbd>C</kbd><span>Swap shoulder</span></div>
+        <div class="map-key"><kbd>Tab</kbd><span>Routes</span></div>
       </div>
       <div id="k-dodge" hidden><svg viewBox="0 0 20 20"><path d="m2 4 6 6-6 6m9-12 6 6-6 6"/></svg><span></span><i></i></div>
       <div id="k-power"><i></i><kbd>Q</kbd><div><b></b><span></span></div><em></em></div>
@@ -266,7 +269,10 @@ function updateKingHud(E,u,dt) {
     setText('k-dodge',E.kdodge.children[1],dodge?'Dodge  '+dodge.toFixed(1)+'s':teachDodge?'Double-tap a direction to dodge':'Dodge ready');
     setStyle('k-dodge-fill',E.kdodge.lastChild,'transform','scaleX('+clamp(1-dodge/2.4,0,1).toFixed(2)+')');
   }
-  E.kteach.hidden = G.time>4 || !u.alive || HUD.hintT>0 || G.over;
+  const routes=G.mode==='ends', peeking=routes && G.time>4;
+  E.kteach.classList.toggle('show-routes',routes);
+  E.kteach.classList.toggle('show-peek',peeking);
+  E.kteach.hidden = G.time>(routes?8:4) || !u.alive || HUD.hintT>0 || G.over;
   const cd = Math.max(0,u.cdQ), skill=KING_SPECIAL[u.def.id];
   const ready = cd<=0 && u.alive && !count;
   if (cd>0) HUD.kUsed = true;
@@ -379,6 +385,7 @@ function hudUpdate(dt) {
   setText('status', E.state, state);
   E.state.classList.toggle('stealth', state === 'Hidden');
   E.cross.classList.toggle('hot', !!CAM.aimUnit);
+  E.cross.classList.toggle('blocked',G.mode==='ends' && !!CAM.coverBlocked);
   setStyle('spread', E.cross, '--gap', Math.round(8 + (u.sprinting ? 4 : 0) + Math.min(8, CAM.recoil * 200) - CAM.zoomK * 4) + 'px');
   if (!u.alive) setText('deadt', E.dead.children[1], 'Merked by ' + HUD.killer + '  /  Back on road in ' + Math.max(1, Math.ceil(u.respawnT)) + 's');
   if (G.king) { updateKingHud(E,u,dt); return; }
@@ -465,6 +472,9 @@ function drawOverlay(dt) {
   const c = HUD.el.overlay, x = HUD.ovx, w = c.width, h = c.height, u = G.player;
   const sc = clamp(Math.min(h / 900, w / 1320), 0.76, 1.65);
   x.clearRect(0, 0, w, h);
+  const plan = G.mode==='ends' && G.running && !G.over && !G.paused && !!IN.keys.Tab;
+  HUD.el.hud.classList.toggle('plan-open',plan);
+  if(plan) { x.save();drawEndsPlan(x,w,h);x.restore();return; }
   if (!G.running || G.over || (G.king && G.countdown>0)) return;
   G.camera.updateMatrixWorld();
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
@@ -486,7 +496,7 @@ function drawOverlay(dt) {
     const p = toScreen(e.x, e.y + (carrier ? 3.16 : e.h + (hero ? 0.43 : 0.25)), e.z, w, h);
     if (!p || p[1] < 0.12 * h || p[1] > h * 0.95) continue;
     // Prevent a long row of names visible through buildings.
-    if (hero && foe && !focus && !losClear(CAM.pos.x, CAM.pos.y, CAM.pos.z, e.x, e.y + e.h, e.z)) continue;
+    if (hero && foe && (!focus || G.mode==='ends') && !losClear(CAM.pos.x, CAM.pos.y, CAM.pos.z, e.x, e.y + e.h, e.z)) continue;
     const k = clamp(24 / dist, 0.67, 1.04) * sc, col = gangOf(e.team).css;
     if (bar) {
       const bw = (hero ? 72 : e.kind === 'tower' ? 52 : e.big ? 45 : 26) * k;

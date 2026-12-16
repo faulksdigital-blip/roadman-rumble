@@ -2,7 +2,7 @@
 const MODE_NAMES = {ends:'Take the Ends', trolley:'Push the Trolley', crown:'Snatch the Crown',
   king:'King of the Ends', war:'Turf War'};
 const STREET_LIMIT = 180, SHOP_Z = 34;
-const MID_SECONDS = 8, SHOP_SECONDS = 10, PUSH_SECONDS = 25, CROWN_GOAL = 3;
+const MID_SECONDS = 8, SHOP_SECONDS = 10, PUSH_SECONDS = 28, CROWN_GOAL = 3;
 const INTRO_LINES = {
   ends:'Take the junction, then take their shop.',
   trolley:'Get behind that trolley and put it through their shutters!',

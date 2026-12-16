@@ -235,8 +235,14 @@
   padding:.72em 1.35em .8em;background:linear-gradient(90deg,transparent,#060e17d9 10% 90%,transparent)
 }
 #k-teach div{display:flex;gap:.15em;align-items:center}
+#k-teach:not(.show-routes) .map-key,#k-teach:not(.show-peek) .peek-key,
+#k-teach.show-peek div:nth-child(-n+2){display:none}
 #k-teach span{margin-left:.34em;font-weight:700;letter-spacing:.045em}
 #hud #k-teach kbd{font-size:1em}
+#hud #k-teach :is(.map-key,.peek-key) kbd{width:auto;min-width:1.55em;padding:0 .3em}
+@media(max-width:900px){
+  #hud #k-teach.show-routes{gap:.7em;font-size:clamp(10px,1.52vw,14px);white-space:nowrap}
+}
 #hud #k-teach svg{width:1.6em;height:1.6em}
 #hud.k-active #vitals{left:calc(var(--edge) + 6.2em);width:13.6em}
 #hud.k-active #hpt b{font-size:2.2em}
@@ -352,3 +358,8 @@
   #hud.k-active #banner b{font-size:1.28em}
   #hud.k-active #k-score{font-size:min(1em,3.15vw)}
 }
+
+#hud.k-active.plan-open{background:none}
+#hud.plan-open > *{visibility:hidden!important}
+#hud #cross.blocked{color:#ffb94b;transform:rotate(45deg)}
+#hud #cross.blocked em{display:none}

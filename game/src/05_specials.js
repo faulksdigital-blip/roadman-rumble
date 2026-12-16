@@ -53,7 +53,7 @@ const KING_SPECIAL = {
         speed:24, maxDist:35, len:.5, hitR:1.63, dmg:117, knockF:42, wallStop:true,
         team:u.team, src:u, frame:animateKingVehicle,
         end(v) {
-          fxBurst(v.x,1.45,v.z,16,0xffedbd,6,.65,.34);
+          fxBurst(v.x,v.y+1.45,v.z,16,0xffedbd,6,.65,.34);
           fxRing(v.x,v.z,.75,3.5,0xffffff,.24);
           sfxAt('thwack',v.x,v.z,.72);
         },
@@ -100,7 +100,7 @@ const KING_SPECIAL = {
           len:.75, hitR:1.21, dmg:88, knockF:37, wallStop:true, hit, team:u.team, src:u,
           frame:animateKingVehicle,
           end(v) {
-            fxBurst(v.x,.75,v.z,13,0xff3f99,5,.63,.3);
+            fxBurst(v.x,v.y+.75,v.z,13,0xff3f99,5,.63,.3);
             sfxAt('pop',v.x,v.z,.58);
           },
         });
@@ -122,10 +122,14 @@ function kingBlink(u,aim) {
     best=score; target=e;
   }
 
-  function valid(x,z) {
-    const test={x,z,y:0,r:u.r};
-    if (resolveCircle(test) || !losClear(u.x,.65,u.z,x,.65,z)) return false;
-    return !G.heroes.some(h=>h!==u && h.alive && hyp(x-h.x,z-h.z)<h.r+u.r);
+  function landing(x,z,yaw) {
+    // A blink can leave a ledge or stay on it, but cannot climb a higher
+    // step or pass through a market stall. Check the exit at foot height.
+    const y=G.mode==='ends'?groundAt(x,z,u.y):0;
+    const clearY=(G.mode==='ends'?Math.max(u.y,y):0)+.65;
+    if(resolveCircle({x,z,y,r:u.r}) || !losClear(u.x,clearY,u.z,x,clearY,z))return null;
+    if(G.heroes.some(h=>h!==u && h.alive && hyp(x-h.x,z-h.z)<h.r+u.r))return null;
+    return {x,y,z,yaw};
   }
   // Look for space behind the target. If they're backed against a wall,
   // try one flank, then the other. Never teleport through scenery.
@@ -134,27 +138,29 @@ function kingBlink(u,aim) {
     const facing=Math.atan2(target.x-u.x,target.z-u.z);
     for (const offset of [0,.7,-.7,1.32,-1.32]) {
       const x=target.x+Math.sin(facing+offset)*2.9, z=target.z+Math.cos(facing+offset)*2.9;
-      if (valid(x,z)) { dest={x,z,yaw:Math.atan2(target.x-x,target.z-z)}; break; }
+      dest=landing(x,z,Math.atan2(target.x-x,target.z-z));
+      if(dest)break;
     }
   }
   if (!dest) {
     for (let d=8;d>=2;d--) {
       const x=u.x+dx*d, z=u.z+dz*d;
-      if (valid(x,z)) { dest={x,z,yaw:u.yaw}; break; }
+      dest=landing(x,z,u.yaw);
+      if(dest)break;
     }
   }
   if (!dest) {
     if (u.human) viewEv('hint',u.id,'Aim towards some open space.');
     return false;
   }
-  fxSmoke(u.x,.55,u.z,16,0x8ddeff,1.75,1.05,1.95,.39);
+  fxSmoke(u.x,u.y+.55,u.z,16,0x8ddeff,1.75,1.05,1.95,.39);
   sfxAt('sizzle',u.x,u.z,.9);
-  Object.assign(u,dest,{ y:0,vy:0,vx:0,vz:0,kbx:0,kbz:0,aimPitch:-.04,onGround:true });
+  Object.assign(u,dest,{ vy:0,vx:0,vz:0,kbx:0,kbz:0,aimPitch:-.04,onGround:true });
   if (u.remote) u.forceT=.34;
   if (u.human) viewEv('blink',u.id,u.yaw);
   u.buffs.stealthT=.62;
   fxRing(u.x,u.z,.16,3.6,0xabeaff,.29);
-  fxSmoke(u.x,.3,u.z,8,0xbde5ff,1.3,.65,1.05,.32);
+  fxSmoke(u.x,u.y+.3,u.z,8,0xbde5ff,1.3,.65,1.05,.32);
   sfxAt('pop',u.x,u.z,.85);
   bark(u,'Behind you!');
 }

@@ -7,11 +7,23 @@ Six fighters, three crews and one South London high street. A desktop browser ga
 Choose **Play Now** and **Let's Go** to start a 3v3 match. New players start as MC Pull-Up. Follow the gold crown into the junction, hold left click to attack and press Q for Bass Drop when rivals crowd the ring.
 
 1. **Take the junction.** The crew with more people in the ring earns time. Equal numbers pause both clocks. Bank eight seconds to launch a push.
-2. **Take their shop.** Follow the arrows. Bank ten seconds at the rival shop within a 25-second push to win. Defenders respawn behind their shop. Attackers get reinforcements from the junction.
+2. **Take their shop.** Follow the arrows. Bank ten seconds at the rival shop within a 28-second push to win. Defenders respawn behind their shop. Attackers get reinforcements from the junction.
 3. **Regroup.** If the defenders hold out, play returns to the junction. Reach halfway during an attack and that crew starts its next push at 50%.
 4. **Sudden death.** If nobody wins in three minutes, the first crew to bank three seconds at the junction wins.
 
-![Following the arrows to the rival shop in Take the Ends](docs/street.jpg)
+![The junction from High Walk, with the market on the far side](docs/street.jpg)
+
+### Pick your route
+
+Hold **Tab** to see your crew, cover and the live objective. The other team stays hidden. The match keeps running while you look.
+
+- **High Street** is the quickest way into the circle. Get behind the food trailer to contest the junction or step into the gap for a clear throw. Watch for the N69 when you cross the yellow box.
+- **Market** has amber arches. Cut back out halfway to surprise a rival on the road, or follow the stalls through to the far exit beside their shop.
+- **High Walk** has blue chevrons. Jump onto the first crate, land, then jump again. Look over the trailers and pick your moment to drop into the ring. Your crew needs bodies inside to score.
+
+![Hold Tab for the street map in Take the Ends](docs/routes.jpg)
+
+An amber cross means the throw would catch on cover. Press **C** to swap shoulders and edge out until it clears. Hold **right click** to halve the spread and aim without assistance.
 
 | Input | Arcade controls |
 | --- | --- |
@@ -19,6 +31,9 @@ Choose **Play Now** and **Let's Go** to start a 3v3 match. New players start as 
 | Double tap a direction | Dodge. A well-timed dodge takes one second off your special cooldown |
 | Mouse | Look and aim |
 | Hold left click | Attack with automatic reload |
+| Hold right click | Focus for precise throws in Take the Ends |
+| C | Swap shoulder |
+| Hold Tab | Street map in Take the Ends |
 | Q | Use your fighter's special |
 | Shift, Space | Sprint, jump |
 | T, M | Taunt, toggle music |

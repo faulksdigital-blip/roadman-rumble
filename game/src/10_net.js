@@ -300,6 +300,8 @@ function updateRemote(u, dt) {
     else { const k = 1 / Math.max(dt, 1 / 144); u.vx = dx * k; u.vz = dz * k; }
     u.y = Math.max(u.y, I.y - 0.05); if (I.vy > 0 || I.y > u.y + 0.3) { u.y = I.y; u.vy = I.vy; }
   }
+  u.throwSide=I.side===-1?-1:1;
+  u.focused=!!I.focus;
   const aim = aimAt(u, I.ax, I.ay, I.az), c = I.c || [0, 0, 0, 0, 0], n = u.netCnt || [0,0,0,0,0];
   if (c[0] > n[0]) castAbility(u, 'q', aim);
   if (!G.king && c[1] > n[1]) castAbility(u, 'e', aim);
@@ -332,7 +334,7 @@ function netHostTick(dt) {
   }
   for (const p of G.projs) P.push([p.id, p.kind, r2(p.x), r2(p.y), r2(p.z), r2(p.vx), r2(p.vy), r2(p.vz), p.g || 0, p.color || 0]);
   for (const h of G.hazards) Hz.push([h.id, r2(h.x), r2(h.z), h.r, h.color, h.alpha, h.mtype || '', r2(h.myaw || 0),r2(h.delay||0),r2(h.t)]);
-  for (const v of G.vehicles) V.push([v.id, v.vtype || 'bus', r2(v.x), r2(v.z), v.dx, v.dz, v.speed]);
+  for (const v of G.vehicles) V.push([v.id, v.vtype || 'bus', r2(v.x), r2(v.z), v.dx, v.dz, v.speed, r2(v.y)]);
   toAll({ k: 's', route:G.king?G.route:undefined, sudden:G.sudden, held:G.mode==='king' ? G.held.slice() : undefined, countdown:G.countdown, chaos:G.chaos, bt:r1(G.busT), bd:G.busDir, t: r1(G.time), m: G.money.map(Math.floor), n: G.income.map(r1), b: G.bleed.slice(), hq: G.hq.map((h) => Math.ceil(h.hp)), wv: G.wave, o: G.obj,
     z: G.zones.map((z) => [z.owner, Math.round(z.prog * 1000) / 1000, z.p0, z.p1, z.delta, z.locked ? 1 : 0,r2(z.x),r2(z.z),z.r]), H, U, P, Hz, V, e: NET.ev });
   NET.ev = [];
@@ -448,10 +450,10 @@ function guestSnap(s) {
   // things with wheels
   const vs = new Set();
   for (const a of s.V) {
-    const [id, type, x, z, dx, dz, speed] = a; vs.add(id);
+    const [id, type, x, z, dx, dz, speed, y=0] = a; vs.add(id);
     let v = NET.veh.get(id);
     if (!v) { v = { model: type==='football'||type==='pram'?kingVehicleModel(type):type === 'motor' ? motorModel() : busModel() }; v.model.rotation.y = Math.atan2(dx, dz); G.scene.add(v.model); NET.veh.set(id, v); }
-    Object.assign(v, { x, z, dx, dz, speed });
+    Object.assign(v, { x, y, z, dx, dz, speed });
   }
   for (const [id, v] of NET.veh) if (!vs.has(id)) { G.scene.remove(v.model); NET.veh.delete(id); }
   for (const e of s.e) applyEvent(e);
@@ -505,7 +507,7 @@ function guestStep(dt) {
     if (p.spin) { m.rotation.y += p.spin * dt; m.rotation.x += p.spin * 0.5 * dt; } else m.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz);
   }
   for (const h of NET.haz.values()) { h.t += dt; h.disc.material.opacity = h.alpha * (0.8 + 0.2 * Math.sin(h.t * 6)); }
-  for (const v of NET.veh.values()) { v.x += v.dx * v.speed * dt; v.z += v.dz * v.speed * dt; v.model.position.set(v.x, 0, v.z); if(G.king)animateKingVehicle(v,dt); }
+  for (const v of NET.veh.values()) { v.x += v.dx * v.speed * dt; v.z += v.dz * v.speed * dt; v.model.position.set(v.x, v.y, v.z); if(G.king)animateKingVehicle(v,dt); }
   updateCamera(dt); if(!G.king)updateBuild(); fxUpdate(dt);
   W.sun.position.set(me.x - 48, 60, me.z + 30); W.sun.target.position.set(me.x, 0, me.z);
   updateRain(dt, CAM.pos.x, CAM.pos.z);
@@ -516,7 +518,7 @@ function guestStep(dt) {
   if (NET.inT <= 0 && !G.over) {
     NET.inT = 1 / 30;
     const a = CAM.aim, c = NET.cnt;
-    toHost({ k: 'in', x: r2(me.x), y: r2(me.y), z: r2(me.z), vy: r2(me.vy), w: r2(CAM.yaw), p: r2(CAM.pitch), sp: me.sprinting ? 1 : 0, fi: NET.fire && me.alive ? 1 : 0,
+    toHost({ k: 'in', side:CAM.shoulder, focus:!!IN.alt, x: r2(me.x), y: r2(me.y), z: r2(me.z), vy: r2(me.vy), w: r2(CAM.yaw), p: r2(CAM.pitch), sp: me.sprinting ? 1 : 0, fi: NET.fire && me.alive ? 1 : 0,
       ax: r2(a.px), ay: r2(a.py), az: r2(a.pz), da:c.angle, c: [c.q, c.e, c.f, c.r, c.t, c.d] });
   }
   if (performance.now() - NET.lastSnapAt > 6000 && NET.lastSnapAt) { hudHint('Lost touch with the host…', 1); }

@@ -73,6 +73,16 @@ def solo(page):
             && G.heroes.length === 6 && G.player.def.id === 'pullup';
     }""")
     page.wait_for_selector("#k-score")
+    page.keyboard.down("Tab")
+    page.wait_for_selector("#hud.plan-open", state="attached")
+    page.keyboard.up("Tab")
+    page.wait_for_selector("#hud.plan-open", state="detached")
+    page.keyboard.press("c")
+    page.wait_for_function("__rr.CAM.shoulder===-1")
+    page.mouse.down(button="right")
+    page.wait_for_function("__rr.IN.alt && __rr.CAM.zoomK>.65")
+    page.mouse.up(button="right")
+    page.keyboard.press("c")
     page.keyboard.press("p")
     page.wait_for_selector("#pause")
     paused_at = page.evaluate("__rr.G.time")
@@ -81,10 +91,62 @@ def solo(page):
         raise AssertionError("Solo simulation continued while paused")
     page.click("#resume")
     page.wait_for_function("t => !__rr.G.paused && __rr.G.time > t + .1", arg=paused_at)
+    check_routes(page)
     page.keyboard.press("p")
     page.click("#quit")
     page.wait_for_selector("#home")
     print("Ends solo selection, countdown, pause, resume and menu passed", flush=True)
+
+
+def check_routes(page):
+    # Use the real movement and collision routines on both ends of the street.
+    # Only the initial placement changes between obstacles.
+    page.evaluate("""() => {
+        const {G,W,CAM,IN,stepGame}=__rr, u=G.player;
+        if(!W.blocks.active) throw Error("No alternate frontages");
+        for(const h of G.heroes) if(h!==u) {
+            h.alive=false; h.respawnT=999; h.mesh.visible=false;
+        }
+        G.busT=999;
+        const place=(x,z)=>Object.assign(u,{x,z,y:0,onGround:true,vx:0,vz:0,
+            kbx:0,kbz:0,vy:0,dash:null,stunT:0,slowT:0});
+        function walk(x,z){
+            IN.keys.KeyW=true;
+            for(let i=0;i<110;i++){
+                CAM.yaw=Math.atan2(x-u.x,z-u.z);
+                stepGame(1/40);
+                if(Math.hypot(u.x-x,u.z-z)<.24)break;
+            }
+            IN.keys.KeyW=false;
+            if(Math.hypot(u.x-x,u.z-z)>.3)throw Error("Route blocked at "+x+", "+z);
+        }
+        for(const s of [-1,1]){
+            place(-12.15,15*s);
+            const route=[[-12.15,20],[-12.15,26.74],[-14.6,26.74],[-14.6,32.85],[-7,32.85],[0,32.85]];
+            for(const [x,z] of route)walk(x,z*s);
+            for(const [x,z] of route.reverse())walk(x,z*s);
+            walk(-12.15,15*s);
+            place(0,13*s);
+            CAM.yaw=s>0?Math.PI:0; CAM.pitch=-.11;
+            IN.keys.KeyW=true;
+            for(let i=0;i<32;i++)stepGame(.05);
+            if(Math.abs(u.z*s-7-u.r)>.03 || !CAM.coverBlocked)throw Error("Trailer cover failed");
+            // Push against the first step, jump and land, then climb to the deck.
+            place(8.85,5.1*s);
+            CAM.yaw=s>0?0:Math.PI;
+            for(const height of [1.2,2.45]){
+                IN.jumpBuffer=.14;
+                for(let i=0;i<35;i++){
+                    if(u.z*s>11.4)IN.keys.KeyW=false;
+                    stepGame(1/40);
+                }
+                if(!u.onGround || Math.abs(u.y-height)>.045)
+                    throw Error("High Walk landing "+height+" at "+u.x+", "+u.y+", "+u.z);
+            }
+            IN.keys.KeyW=false;
+        }
+    }""")
+    print("Both markets, both trailer stops and both High Walk climbs passed", flush=True)
 
 
 def private_room(browser, host, errors):
@@ -113,6 +175,14 @@ def private_room(browser, host, errors):
                 return NET.inMatch && !G.over && G.mode === mode && G.king === (mode !== "war")
                     && G.countdown <= 0 && G.time > .2 && G.time < 60;
             }""", arg=mode)
+            assert page.evaluate("""mode => {
+                const {W}=__rr, ends=mode==='ends';
+                return !!W.blocks.active===ends && W.blocks.facade.visible!==ends &&
+                    W.colliders.some(o=>o.crossroads)===ends &&
+                    new Set(W.colliders).size===W.colliders.length &&
+                    Array.from(W.grid.values()).every(row=>new Set(row).size===row.length &&
+                        row.every(c=>!c.crossroads || ends));
+            }""", mode), "Wrong street or duplicate collision on " + mode
         guest.wait_for_function("__rr.G.player.team === 1 && __rr.G.player.def.id === 'doris'")
         z = guest.evaluate("__rr.G.player.z")
         guest.keyboard.down("w")
@@ -136,6 +206,13 @@ def private_room(browser, host, errors):
         start(mode)
 
     start("ends")
+    guest.keyboard.press("c")
+    guest.mouse.down(button="right")
+    host.wait_for_function("__rr.G.heroes.some(h=>h.remote && h.throwSide===-1 && h.focused)")
+    guest.mouse.up(button="right")
+    guest.keyboard.press("c")
+    host.wait_for_function("__rr.G.heroes.some(h=>h.remote && h.throwSide===1 && !h.focused)")
+    print("Ends map, cover, shoulder swap and guest focus replication passed", flush=True)
     guest.evaluate("""() => {
         for (let i=0;i<2;i++){
             window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyD'}));

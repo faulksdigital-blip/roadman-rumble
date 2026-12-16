@@ -221,12 +221,14 @@ function gateBanner(team) {
 // the junction to the shop. Fades at the goal to leave the ring readable.
 function routeArrows() {
   const shader=new THREE.ShaderMaterial({
-    uniforms:{clockTime:W.laneClock,tint:{value:new THREE.Color()},lengthM:{value:1},strength:{value:1},noiseMap:{value:W.water}},
+    uniforms:{clockTime:W.laneClock,tint:{value:new THREE.Color()},lengthM:{value:1},bend:{value:0},strength:{value:1},noiseMap:{value:W.water}},
     transparent:true,depthWrite:false,
     vertexShader:`
+      uniform float bend;
       varying vec2 st,street;
       void main(){
         vec4 v=modelMatrix*vec4(position,1.);
+        v.x+=bend*(1.-smoothstep(7.5,13.,abs(v.z)));
         st=uv;street=v.xz;
         gl_Position=projectionMatrix*viewMatrix*v;
       }`,
@@ -249,7 +251,8 @@ function routeArrows() {
         #include <colorspace_fragment>
       }`
   });
-  const plane=PL(2.75,1,shader,0,.075);plane.rotation.x=-Math.PI/2;
+  const plane=new THREE.Mesh(new THREE.PlaneGeometry(2.75,1,1,32),shader);
+  plane.position.y=.075;plane.rotation.x=-Math.PI/2;
   return plane;
 }
 function plotArrows(mesh,fromZ,toZ,c,alpha){
@@ -260,6 +263,8 @@ function plotArrows(mesh,fromZ,toZ,c,alpha){
   mesh.position.z=(fromZ+toZ)*.5;
   mesh.rotation.z=fromZ>toZ?0:Math.PI;
   const u=mesh.material.uniforms;
+  // Curve through the gap between the trailer and the concrete stop.
+  u.bend.value=G.mode==='ends' ? -Math.sign(toZ)*1.88 : 0;
   u.lengthM.value=distance;u.tint.value.setHex(c);u.strength.value=alpha;
 }
 

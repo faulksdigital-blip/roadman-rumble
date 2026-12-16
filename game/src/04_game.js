@@ -457,6 +457,7 @@ function blast(x, y, z, r, dmg, team, src, o = {}) {
     if (u.kind === 'hq') continue;
     const d = hyp(u.x - x, u.z - z) - u.r;
     if (d > r || Math.abs(u.y + u.h * 0.5 - y) > r + 1.5) continue;
+    if (G.mode==='ends' && !losClear(x,y,z,u.x,u.y+u.h*.55,u.z)) continue;
     const k = o.flat ? 1 : 1 - 0.5 * clamp(d / r, 0, 1);
     damage(u, dmg * k, src);
     if (o.knock) knock(u, u.x - x, u.z - z, o.knock * k, o.up || 0);
@@ -591,6 +592,13 @@ function updateProjs(dt) {
       }
       const c = pointBlocked(p.x, p.y, p.z);
       if (c) {
+        // Keep the impact on the near face, so splash and returning hoops
+        // cannot reach anyone hiding on the other side of a stall.
+        if (G.mode==='ends') {
+          if (p.boom?.back) { dead=true; break; }
+          p.x-=p.vx*sdt; p.y-=p.vy*sdt; p.z-=p.vz*sdt;
+          if (p.boom) { p.boom.back=true; p.hitSet.clear(); break; }
+        }
         if (p.boom && !p.boom.back) { p.boom.back = true; p.hitSet.clear(); p.x -= p.vx * sdt; p.z -= p.vz * sdt; continue; }
         if (p.boom) continue;
         if (c.unit && c.unit.team !== p.team && c.unit.alive) projImpact(p, c.unit, true); else projImpact(p, null, true);
@@ -617,27 +625,45 @@ function updateProjs(dt) {
 // ---------------------------------------------------------------- vehicles (things that plough through people)
 function addVehicle(o) {
   const v = Object.assign({ id: _uid++, x: 0, z: 0, dx: 0, dz: 1, speed: 20, dist: 0, maxDist: 30, team: -1, src: null, dmg: 100, knockF: 14, hitR: 2.2, hit: new Set(), wallStop: false }, o);
-  v.model.position.set(v.x, 0, v.z); v.model.rotation.y = Math.atan2(v.dx, v.dz); G.scene.add(v.model);
+  v.y=v.vy=0;
+  if (G.mode==='ends' && v.wallStop && v.src) {
+    v.y=v.src.y;
+    if (!losClear(v.src.x,v.y+.72,v.src.z,v.x,v.y+.72,v.z) ||
+        pointBlocked(v.x,v.y+.72,v.z)) return null;
+  }
+  v.model.position.set(v.x, v.y, v.z); v.model.rotation.y = Math.atan2(v.dx, v.dz); G.scene.add(v.model);
   G.vehicles.push(v); return v;
 }
 function updateVehicles(dt) {
   for (let i = G.vehicles.length - 1; i >= 0; i--) {
     const v = G.vehicles[i], step = v.speed * dt;
-    v.x += v.dx * step; v.z += v.dz * step; v.dist += step;
-    v.model.position.set(v.x, 0, v.z);
+    const rolling=G.mode==='ends' && v.wallStop;
+    // Sweep the front edge before applying hits. A pram launched from High Walk
+    // rolls down onto the road instead of appearing inside the platform.
+    const room=rolling ? rayWorld(v.x,v.y+.72,v.z,v.dx,0,v.dz,step+v.len) : Infinity;
+    const stopped=room<step+v.len;
+    const move=stopped?Math.max(0,room-v.len):step;
+    v.x += v.dx * move; v.z += v.dz * move; v.dist += move;
+    if(rolling && v.y>0){
+      const floor=groundAt(v.x,v.z,v.y);
+      v.vy-=22*dt;v.y=Math.max(floor,v.y+v.vy*dt);
+      if(v.y===floor)v.vy=0;
+    }
+    v.model.position.set(v.x, v.y, v.z);
     if (v.frame) v.frame(v, dt);
     for (const u of G.units) {
       if (!u.alive || u.kind === 'hq' || v.hit.has(u.id) || (v.team >= 0 && u.team === v.team)) continue;
       // capsule along the vehicle's length
       const rx = u.x - v.x, rz = u.z - v.z, along = clamp(rx * v.dx + rz * v.dz, -v.len, v.len), px = rx - v.dx * along, pz = rz - v.dz * along;
-      if (px * px + pz * pz < (v.hitR + u.r) * (v.hitR + u.r) && u.y < 3) {
+      if (px * px + pz * pz < (v.hitR + u.r) * (v.hitR + u.r) && (rolling ? Math.abs(u.y-v.y)<1.68 : u.y<3)) {
+        if(rolling && !losClear(v.x,v.y+.72,v.z,u.x,u.y+.72,u.z))continue;
         v.hit.add(u.id); damage(u, u.isStatic ? v.dmg * 0.5 : v.dmg, v.src);
         const side = (px * -v.dz + pz * v.dx) >= 0 ? 1 : -1;
         knock(u, v.dx * 0.6 - v.dz * side * 0.8, v.dz * 0.6 + v.dx * side * 0.8, v.knockF, 6);
         sfxAt('thwack', u.x, u.z, 1); fxBurst(u.x, 1, u.z, 8, 0xffffff, 6, 0.4, 0.2);
       }
     }
-    const blocked = v.wallStop && pointBlocked(v.x + v.dx * v.len, 0.8, v.z + v.dz * v.len);
+    const blocked = rolling ? stopped : v.wallStop && pointBlocked(v.x + v.dx * v.len, 0.8, v.z + v.dz * v.len);
     if (v.dist >= v.maxDist || blocked) { G.scene.remove(v.model); if (v.end) v.end(v); G.vehicles.splice(i, 1); }
   }
 }
@@ -654,7 +680,20 @@ function moveUnit(u, dt) {
   const k = G.king ? Math.exp(-dt * (G.chaos === 'ice' ? 2.9 : 4.6)) : Math.max(0, 1 - dt * 5);
   u.kbx *= k; u.kbz *= k;
   u.vy -= 22 * dt; u.y += u.vy * dt;
-  u.blocked = resolveCircle(u);
+  // Fast dodges, dashes and knockback should all stop on the near face.
+  let clipped=false;
+  if(G.mode==='ends'){
+    const dx=u.x-ox,dz=u.z-oz,steps=Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))/.4);
+    if(steps>1){
+      u.x=ox;u.z=oz;
+      for(let i=1;i<steps;i++){
+        u.x+=dx/steps;u.z+=dz/steps;
+        clipped=resolveCircle(u)||clipped;
+      }
+      u.x+=dx/steps;u.z+=dz/steps;
+    }
+  }
+  u.blocked = resolveCircle(u)||clipped;
   const gy = groundAt(u.x, u.z, u.y);
   if (u.y <= gy) {
     if (!u.onGround && u === G.player && u.vy < -4) CAM.landing = clamp(-u.vy * 0.013, 0, 0.16);
@@ -716,7 +755,9 @@ function tickHero(u, dt) {
     u.vx = d.dx * d.speed; u.vz = d.dz * d.speed; u.yaw = Math.atan2(d.dx, d.dz);
     for (const e of G.units) {
       if (!e.alive || e.team === u.team || e.kind === 'hq' || d.hit.has(e.id)) continue;
-      if (hyp(e.x - u.x, e.z - u.z) < 1.5 + e.r) { d.hit.add(e.id); damage(e, d.dmg, u); knock(e, d.dx, d.dz, d.knock, d.up || 3); sfxAt('thwack', e.x, e.z, 0.9); fxBurst(e.x, 1, e.z, 8, 0xffffff, 5, 0.35, 0.2); }
+      if (hyp(e.x - u.x, e.z - u.z) < 1.5 + e.r) {
+        if (G.mode==='ends' && (Math.abs(e.y-u.y)>1.6 || !losClear(u.x,u.y+.8,u.z,e.x,e.y+.8,e.z))) continue;
+        d.hit.add(e.id); damage(e, d.dmg, u); knock(e, d.dx, d.dz, d.knock, d.up || 3); sfxAt('thwack', e.x, e.z, 0.9); fxBurst(e.x, 1, e.z, 8, 0xffffff, 5, 0.35, 0.2); }
     }
     if (Math.random() < dt * 40) fxSmoke(u.x, 0.3, u.z, 1, 0x999999, 0.4, 0.4, 0.5, 0.3);
     if (d.t >= d.time) { if (d.prop) u.mesh.remove(d.prop); u.dash = null; u.vx *= 0.3; u.vz *= 0.3; }

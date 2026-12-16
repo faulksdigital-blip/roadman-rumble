@@ -235,28 +235,20 @@ function crownRun(u, ring, speed, dt, rookie) {
 
 function contestStreet(u, ring, speed, dt, dist, rookie) {
   if (G.mode === 'crown') { crownRun(u, ring, speed, dt, rookie); return; }
-  const ai = u.ai, front = sideOf(u.team), cart = G.mode === 'trolley';
-  const siege = G.route.phase === 'shop';
+  if (G.mode === 'ends') { navigateEnds(u, ring, speed, dt, dist, rookie); return; }
+  const ai = u.ai, front = sideOf(u.team);
   const opening = G.time < 4;
-  let x = ai.holdX * ring.r, z = ai.holdZ * ring.r;
-  if (cart) {
-    // Keep one fighter ahead of the moving sound system and two on its flanks.
-    const lane = u.id % 3 - 1;
-    x = lane * 2.1 + ai.holdX * 1.7;
-    z = lane ? ai.holdZ * 5 : -front * 2.9;
-  } else if (siege) {
-    x = clamp(x, -2.85, 2.85);
-    z += front * .9;
-  }
-  const flank = ai.wide && !G.sudden && G.time % 15 < (G.intro ? 9 : 5);
-  if (flank && (!siege || G.route.attack !== u.team) && (!cart || (G.intro && G.time < 5))) {
-    // The relaxed rival's covering position follows the fight down the road.
-    x = (Math.floor(G.time / 15) % 2 ? 1 : -1) * (Math.abs(ring.z) < 9 ? .56 * ring.r : 2.8);
+  // Keep one fighter ahead of the moving sound system and two on its flanks.
+  const lane = u.id % 3 - 1;
+  let x = lane * 2.1 + ai.holdX * 1.7;
+  let z = lane ? ai.holdZ * 5 : -front * 2.9;
+  if (ai.wide && G.intro && G.time < 5 && !G.sudden) {
+    x = -(Math.abs(ring.z) < 9 ? .56 * ring.r : 2.8);
     z = front * (ring.r + .12);
   }
   const outside = dist > ring.r * .85;
   const sprint = !opening && outside && dist > ring.r + 5 && !ai.rival;
-  const pace = rookie && opening ? .71 : outside ? 1 : cart ? .84 : G.diff.id === 'soft' ? .52 : .75;
+  const pace = rookie && opening ? .71 : outside ? 1 : .84;
   streetRunTo(u, ring.x + x, ring.z + z, speed, dt, sprint, pace);
 }
 
@@ -341,6 +333,9 @@ function updateKingBot(u, dt) {
   const yaw = Math.atan2(x,z);
   u.yaw = angLerp(u.yaw, yaw, Math.min(1,dt * 8));
   if ((rookie && G.time < 5) || ai.react || Math.abs(angDiff(u.yaw,yaw)) > .32 || d > w.range) return;
+  // A moving target may have ducked behind a kiosk between AI decisions.
+  // Recheck before committing the special or spending a throw.
+  if (G.mode === 'ends' && !losClear(u.x,u.y+1.3,u.z,t.x,t.y+t.h*.58,t.z)) return;
   const lead = d / w.speed * (chasing ? .52 : soft ? .28 : .66);
   const aim = aimAt(u, t.x + t.vx*lead + z*ai.errX, t.y + t.h*.58 + ai.errY*d, t.z + t.vz*lead - x*ai.errX);
   // Let the player try the special before the opening volley of knockbacks.

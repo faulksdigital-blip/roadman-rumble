@@ -2,7 +2,24 @@
 // 05 WEAPONS + ABILITIES
 // aim = { dx,dy,dz: unit direction from the muzzle, px,py,pz: the point being aimed at }
 // ============================================================================
+// Shoulder peek uses the same release point for the reticle, bot logic
+// and the host simulation. Clip the whole reach so a narrow corner cannot
+// put the start of a throw through the other side of the wall.
+function endsThrowOrigin(u) {
+  const local=u===G.player && !G.auto;
+  const side=local ? CAM.shoulder : (u.remote && u.throwSide===-1 ? -1 : 1);
+  const focused=local?IN.alt:u.remote && u.focused;
+  const reach=side*(focused ? .62 : .46), forward=.28;
+  const fx=Math.sin(u.yaw), fz=Math.cos(u.yaw);
+  const dx=fx*forward-fz*reach,dz=fz*forward+fx*reach;
+  const y=u.y+(u.def?.scooter ? 1.28 : 1.5)+(focused ? .07 : 0);
+  const length=hyp(dx,dz);
+  const hit=rayWorld(u.x,y,u.z,dx/length,0,dz/length,length+.045);
+  const k=clamp((hit-.045)/length,0,1);
+  return [u.x+dx*k,y,u.z+dz*k];
+}
 function muzzleOf(u) {
+  if (G.mode==='ends') return endsThrowOrigin(u);
   const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw);
   return [u.x - fz * 0.42 + fx * 0.55, u.y + (u.def && u.def.scooter ? 1.2 : 1.5), u.z + fx * 0.42 + fz * 0.55];
 }
@@ -37,7 +54,8 @@ function tryFire(u, aim) {
   if (w.mag) u.ammo--;
   u.anim.aimT = 0.7; u.anim.kick = 0.3; u.aimPitch = Math.asin(clamp(aim.dy, -1, 1));
   if (u.buffs.stealthT > 0) u.buffs.stealthT = Math.min(u.buffs.stealthT, 0.6); // shooting gives the game away
-  const life = w.range / w.speed, sp = w.spread + (u.blindT > 0 ? 0.12 : 0);
+  const focused=G.mode==='ends' && (u.remote ? u.focused : me && IN.alt && !G.auto);
+  const life = w.range / w.speed, sp = w.spread * (focused ? .5 : 1) + (u.blindT > 0 ? 0.12 : 0);
   let d;
   switch (w.kind) {
     case 'wing': d = spreadDir(aim, sp); shoot(u, 'wing', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: w.radius || 0.22, life }); break;
@@ -59,9 +77,10 @@ function startDash(u, aim, o) {
   if(G.casual && u===G.player) {
     // Intersect the dash ray with an inset circle. Only brake on the far
     // edge, never stop an intentional dash out of danger.
-    const along=-(dx*u.x+dz*u.z), radius=G.zones[1].r-1.2;
-    const chord=radius*radius-(u.x*u.x+u.z*u.z-along*along);
-    if(chord>0 && (along>0 || hyp(u.x,u.z)<4))
+    const zone=G.zones[1], x=u.x-(G.mode==='ends'?zone.x:0), z=u.z-(G.mode==='ends'?zone.z:0);
+    const along=-(dx*x+dz*z), radius=zone.r-1.2;
+    const chord=radius*radius-(x*x+z*z-along*along);
+    if(chord>0 && (along>0 || hyp(x,z)<4))
       distance=Math.min(distance,Math.max(4,along+Math.sqrt(chord)));
   }
   u.dash = { t: 0, time: o.time*distance/o.dist, dx, dz, speed: o.dist / o.time, dmg: o.dmg, knock: o.knock, up: o.up, hit: new Set(), prop: o.prop };

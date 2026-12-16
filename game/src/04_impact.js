@@ -130,19 +130,19 @@ function poseKO(b) {
 
 // Four glazed units open on the junction. The frame stays intact while each
 // pane accrues its own cracks. Reuse the atlases and all geometry on replay.
-const KING_STORE = {x:14.2, front:16.46, width:7.4, height:4.05};
+const KING_STORE = {x:14.2, cornerX:20.1, front:16.46, width:7.4, height:4.05};
 function touchesShop(x,y,z) {
   if (y<=.19 || y>=2.56) return false;
-  return (Math.abs(Math.abs(z)-17)<.65 && Math.abs(Math.abs(x)-KING_STORE.x)<3.52)
+  return (Math.abs(Math.abs(z)-17)<.65 && Math.abs(Math.abs(x)-(G.mode==='ends'?KING_STORE.cornerX:KING_STORE.x))<3.52)
     || (Math.abs(x-9.28)<.89 && Math.abs(Math.abs(z+.69)-26)<1.12 && y>.56 && y<2.28);
 }
 function stockStreet() {
   const root = impact.root = new THREE.Group();
   G.scene.add(root);
-  const trim = new THREE.Group(), binShape = mergeStatic(wheelieBin(0x37726b),false);
+  const binShape = mergeStatic(wheelieBin(0x37726b),false);
   for (const e of [-1,1]) for (const s of [-1,1]) {
     const x = e*KING_STORE.x, z = s*KING_STORE.front;
-    const n = impact.shops.length;
+    const n = impact.shops.length, trim=new THREE.Group();
     const [title,tint,sub] = BANTER.shops[[0,2,7,10][n]];
     const canvas = mkCanvas(512,280), base = mkCanvas(512,280), emission = mkCanvas(512,280);
     const a = base.getContext('2d'), b = emission.getContext('2d');
@@ -156,19 +156,20 @@ function stockStreet() {
     const map=texFrom(canvas);
     const panel=PL(KING_STORE.width,KING_STORE.height,new THREE.MeshBasicMaterial({map}),x,KING_STORE.height/2,z);
     panel.rotation.y = s===1 ? Math.PI : 0;
-    root.add(panel);
-    impact.shops.push({x,s,ctx,map,base,hits:0});
+
     trim.add(B(7.62,.16,.93,0x1c2835,x,4.08,z),
       B(7.42,.15,.88,0x38404a,x,2.75,z),
       B(7.05,.045,.11,MB(0xffd28d),x,2.65,z-.32*s));
     for (const side of [-1,1]) trim.add(B(.18,4,.72,0x253546,x+3.75*side,2,z+.18*s));
+    const bay=grp(panel,mergeStatic(trim,false));
+    root.add(bay);
+    impact.shops.push({x,e,s,bay,ctx,map,base,hits:0});
     const bin = binShape.clone();
     bin.position.y=-.54;
     const m = grp(bin);
     root.add(m);
     impact.bins.push({mesh:m,homeX:e*8.9,homeZ:s*8.25,angle:Math.atan2(-e,-s)});
   }
-  root.add(mergeStatic(trim,false));
   // Bins on the cross street can get punted by the N69. Others flank the
   // two deliveries without putting a collision barrier across the high street.
   for(const side of [-1,1]) for(const [x,z] of [[side*15,-side*2.15],[-6.85,side*28],[7,side*20]]) {
@@ -205,7 +206,9 @@ function resetImpacts() {
   }
 }
 function setBin(b) {
-  b.x=b.homeX;b.z=b.homeZ;b.y=.54;b.r=.36;b.vx=b.vy=b.vz=b.turn=b.t=b.phase=0;
+  b.x=b.homeX;b.z=b.homeZ;
+  if(G.mode==='ends' && Math.abs(b.x)===8.9) b.x=Math.sign(b.x)*6.95;
+  b.y=.54;b.r=.36;b.vx=b.vy=b.vz=b.turn=b.t=b.phase=0;
   b.mesh.rotation.set(0,b.angle,0,'YXZ'); b.mesh.position.set(b.x,b.y,b.z); b.mesh.scale.setScalar(1);
 }
 function bringStreet() {
@@ -215,6 +218,12 @@ function bringStreet() {
   }
   if (!impact.root.visible) {
     impact.root.visible=true;
+    // Keep the breakable windows and their hit positions on the solid
+    // part of the block, leaving the two new entrances open.
+    for(const shop of impact.shops){
+      shop.x=shop.e*(G.mode==='ends'?KING_STORE.cornerX:KING_STORE.x);
+      shop.bay.position.x=shop.x-shop.e*KING_STORE.x;
+    }
     for (const b of impact.bins) setBin(b);
   }
 }
