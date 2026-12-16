@@ -133,7 +133,7 @@ function poseKO(b) {
 const KING_STORE = {x:14.2, cornerX:20.1, front:16.46, width:7.4, height:4.05};
 function touchesShop(x,y,z) {
   if (y<=.19 || y>=2.56) return false;
-  return (Math.abs(Math.abs(z)-17)<.65 && Math.abs(Math.abs(x)-(G.mode==='ends'?KING_STORE.cornerX:KING_STORE.x))<3.52)
+  return (Math.abs(Math.abs(z)-17)<.65 && Math.abs(Math.abs(x)-(backstreets()?KING_STORE.cornerX:KING_STORE.x))<3.52)
     || (Math.abs(x-9.28)<.89 && Math.abs(Math.abs(z+.69)-26)<1.12 && y>.56 && y<2.28);
 }
 function stockStreet() {
@@ -207,7 +207,7 @@ function resetImpacts() {
 }
 function setBin(b) {
   b.x=b.homeX;b.z=b.homeZ;
-  if(G.mode==='ends' && Math.abs(b.x)===8.9) b.x=Math.sign(b.x)*6.95;
+  if(backstreets() && Math.abs(b.x)===8.9) b.x=Math.sign(b.x)*6.95;
   b.y=.54;b.r=.36;b.vx=b.vy=b.vz=b.turn=b.t=b.phase=0;
   b.mesh.rotation.set(0,b.angle,0,'YXZ'); b.mesh.position.set(b.x,b.y,b.z); b.mesh.scale.setScalar(1);
 }
@@ -221,7 +221,7 @@ function bringStreet() {
     // Keep the breakable windows and their hit positions on the solid
     // part of the block, leaving the two new entrances open.
     for(const shop of impact.shops){
-      shop.x=shop.e*(G.mode==='ends'?KING_STORE.cornerX:KING_STORE.x);
+      shop.x=shop.e*(backstreets()?KING_STORE.cornerX:KING_STORE.x);
       shop.bay.position.x=shop.x-shop.e*KING_STORE.x;
     }
     for (const b of impact.bins) setBin(b);

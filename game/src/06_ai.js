@@ -233,25 +233,6 @@ function crownRun(u, ring, speed, dt, rookie) {
   }
 }
 
-function contestStreet(u, ring, speed, dt, dist, rookie) {
-  if (G.mode === 'crown') { crownRun(u, ring, speed, dt, rookie); return; }
-  if (G.mode === 'ends') { navigateEnds(u, ring, speed, dt, dist, rookie); return; }
-  const ai = u.ai, front = sideOf(u.team);
-  const opening = G.time < 4;
-  // Keep one fighter ahead of the moving sound system and two on its flanks.
-  const lane = u.id % 3 - 1;
-  let x = lane * 2.1 + ai.holdX * 1.7;
-  let z = lane ? ai.holdZ * 5 : -front * 2.9;
-  if (ai.wide && G.intro && G.time < 5 && !G.sudden) {
-    x = -(Math.abs(ring.z) < 9 ? .56 * ring.r : 2.8);
-    z = front * (ring.r + .12);
-  }
-  const outside = dist > ring.r * .85;
-  const sprint = !opening && outside && dist > ring.r + 5 && !ai.rival;
-  const pace = rookie && opening ? .71 : outside ? 1 : .84;
-  streetRunTo(u, ring.x + x, ring.z + z, speed, dt, sprint, pace);
-}
-
 function dodgeStreetVehicle(u) {
   if (u.dodgeCd > 0 || !u.onGround || G.diff.id !== 'naughty') return;
   for (const v of G.vehicles) {
@@ -305,7 +286,8 @@ function updateKingBot(u, dt) {
   if (!soft && crossing > 4 && crossing < 22 && Math.abs(u.z - bus.z) < 2.7) {
     steer(u, u.x, bus.z + (u.z >= bus.z ? 4 : -4), speed, dt);
   } else if (G.mode !== 'king') {
-    contestStreet(u, ring, speed, dt, dist, rookie);
+    if(backstreets()) navigateEnds(u, ring, speed, dt, dist, rookie);
+    else crownRun(u, ring, speed, dt, rookie);
     dodgeStreetVehicle(u);
   } else if (ai.wide && G.time%15 < (G.intro?10:7)) {
     // Play off the outside shoulder. Two teammates still contest the ring.
@@ -335,7 +317,7 @@ function updateKingBot(u, dt) {
   if ((rookie && G.time < 5) || ai.react || Math.abs(angDiff(u.yaw,yaw)) > .32 || d > w.range) return;
   // A moving target may have ducked behind a kiosk between AI decisions.
   // Recheck before committing the special or spending a throw.
-  if (G.mode === 'ends' && !losClear(u.x,u.y+1.3,u.z,t.x,t.y+t.h*.58,t.z)) return;
+  if (backstreets() && !losClear(u.x,u.y+1.3,u.z,t.x,t.y+t.h*.58,t.z)) return;
   const lead = d / w.speed * (chasing ? .52 : soft ? .28 : .66);
   const aim = aimAt(u, t.x + t.vx*lead + z*ai.errX, t.y + t.h*.58 + ai.errY*d, t.z + t.vz*lead - x*ai.errX);
   // Let the player try the special before the opening volley of knockbacks.
@@ -343,7 +325,9 @@ function updateKingBot(u, dt) {
     ai.abT = rnd(.45,1.05);
     const dash = ['doris','mealdeal','dazza'].includes(u.def.id);
     const leaveCarrier = G.mode === 'crown' && G.route.carrier === u.id && z * front > 0;
-    if (d < KING_BOT_RANGE[u.def.id] && !(dash && leaveCarrier) && castAbility(u,'q',aim)) return;
+    // Don't charge away from a radio just as its signal locks in.
+    const hold = ai.road?.pad && hyp(u.x-ai.road.pad.x, u.z-ai.road.pad.z)<3;
+    if (d < KING_BOT_RANGE[u.def.id] && !(dash && (leaveCarrier || hold)) && castAbility(u,'q',aim)) return;
   }
   if (u.fireCd <= 0 && tryFire(u,aim) && soft && Math.random() < (chasing ? .12 : .25)) u.fireCd += .26;
 }

@@ -39,6 +39,7 @@ function applyView(type, a) {
     case 'blink': if(a[0]===me){ CAM.yaw=a[1]; CAM.pitch=-.04; } break;
     case 'streetHit': streetHit(...a); break;
     case 'route': streetCall(...a); break;
+    case 'radio': case 'fizz': sideGoalEffect(type,...a); break;
     case 'lead': sfx(a[0]===MT?'bell':'nope',.34); break;
     case 'point': if(a[0]===MT)sfx('coin', a[1]%5===0?.36:.1); break;
     case 'hint': if (a[0] === me) hudHint(a[1]); break;
@@ -410,7 +411,7 @@ function guestSnap(s) {
     p.stunT = h.f & 2 ? 0.2 : 0; p.buffs.stealthT = h.f & 4 ? 1 : 0;
     const st = p.stats; [st.kills, st.deaths, st.youts, st.dmg, st.built, st.caps, st.circle, st.meals] = h.s; p.dodgeCd=h.dc; p.streak=h.streak;
     if (p === G.player) {
-      if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; p.vy = 0; hudDead(false); CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = -0.045; }
+      if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; p.vy = 0; hudDead(false); CAM.yaw = streetHeading(p); CAM.pitch = -0.045; }
     } else if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; }
     p.mesh.visible = p.alive;
   }

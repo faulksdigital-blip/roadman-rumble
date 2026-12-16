@@ -78,7 +78,7 @@ function bindInput() {
       case 'Space': IN.jumpBuffer = 0.14; break;
       case 'KeyC':
         CAM.shoulder *= -1;
-        if(G.mode==='ends') {
+        if(backstreets()) {
           hudHint(CAM.shoulder>0?'Right shoulder':'Left shoulder',.85);
           updateCamera(0);
         }
@@ -106,7 +106,7 @@ function bindInput() {
   document.addEventListener('mousemove', (e) => {
     IN.mx = e.clientX / Math.max(1, innerWidth);
     if (!G.running || G.paused || G.over || !(IN.locked || IN.fallback) || (G.king && G.countdown > 0)) return;
-    const friction = G.king && !(G.mode==='ends' && IN.alt) && IN.fire && CAM.aimUnit && Math.abs(e.movementX) < 18 ? .87 : 1;
+    const friction = G.king && !(backstreets() && IN.alt) && IN.fire && CAM.aimUnit && Math.abs(e.movementX) < 18 ? .87 : 1;
     const s = 0.0023 * CAM.sens * (1 - CAM.zoomK * 0.5) * friction;
     CAM.yaw -= (e.movementX || 0) * s; CAM.pitch = clamp(CAM.pitch - (e.movementY || 0) * s, -1.15, 1.05);
   });
@@ -145,7 +145,7 @@ function bindInput() {
 function playerCast(slot) {
   const u = G.player;
   if (G.king && (G.countdown > 0 || slot !== 'q')) return false;
-  if (G.king && (CAM.tracked !== u || CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch || (G.mode==='ends' && IN.alt!==CAM.lastFocus))) {
+  if (G.king && (CAM.tracked !== u || CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch || (backstreets() && IN.alt!==CAM.lastFocus))) {
     u.yaw = CAM.yaw;
     updateCamera(0);
   }
@@ -228,7 +228,7 @@ function updatePlayer(dt) {
   if (m > 0) { mx = mx / m * sp; mz = mz / m * sp; }
   const ice = G.king && G.chaos === 'ice' && u.onGround;
   // Let players brake in the air to land on either of the narrow lifts.
-  const airGrip = G.mode==='ends' ? (m ? 7.5 : 13) : 5;
+  const airGrip = backstreets() ? (m ? 7.5 : 13) : 5;
   const grip = ice ? (m ? 3.1 : 1.65) : u.onGround ? (m ? 19 : 26) : airGrip;
   const acc = 1 - Math.exp(-dt * grip);
   u.vx = lerp(u.vx, mx, acc); u.vz = lerp(u.vz, mz, acc);
@@ -240,7 +240,7 @@ function updatePlayer(dt) {
   u.sprinting = sprint; u.alwaysAim = !sprint;
   if (firing) {
     // A press that arrived with a mouse flick uses this frame's orientation.
-    if (!guest && u.fireCd <= 0 && u.reloadT <= 0 && (CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch || (G.mode==='ends' && IN.alt!==CAM.lastFocus))) updateCamera(0);
+    if (!guest && u.fireCd <= 0 && u.reloadT <= 0 && (CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch || (backstreets() && IN.alt!==CAM.lastFocus))) updateCamera(0);
     if (guest) {
       NET.fire = true; u.anim.aimT = 0.5;
       // Keep a single click latched until the next input packet.
@@ -260,7 +260,7 @@ function shotImpulse(u) {
 // onto the sightline, then favour the closest visible silhouette to the dot.
 function kingAimAssist(u, prev, dx, dy, dz, wall) {
   const eye = CAM.pos, muzzle = muzzleOf(u), w = KING_THROWS[u.def.id];
-  const ends=G.mode==='ends';
+  const ends=backstreets();
   const margin = (G.intro ? .157 : G.casual ? .122 : .079) * (1 - .48 * CAM.zoomK) * (ends ? .66 : 1);
   let best = null, score = 1;
   for (const e of G.heroes) {
@@ -323,7 +323,7 @@ function endsCameraDistance(px,py,pz,dx,dy,dz,rx,rz,want) {
 }
 function updateCamera(dt) {
   const u = G.player, cam = G.camera;
-  const ends=G.mode==='ends';
+  const ends=backstreets();
   CAM.lastYaw = CAM.yaw; CAM.lastPitch = CAM.pitch; CAM.lastFocus=IN.alt;
   CAM.coverBlocked=false;
   CAM.zoomK = lerp(CAM.zoomK, IN.alt && u.alive && !G.auto ? 1 : 0, 1 - Math.exp(-dt * 17));

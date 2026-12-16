@@ -6,22 +6,31 @@ Six fighters, three crews and one South London high street. A desktop browser ga
 
 Choose **Play Now** and **Let's Go** to start a 3v3 match. New players start as MC Pull-Up. Follow the gold crown into the junction, hold left click to attack and press Q for Bass Drop when rivals crowd the ring.
 
-1. **Take the junction.** The crew with more people in the ring earns time. Equal numbers pause both clocks. Bank eight seconds to launch a push.
+1. **Take the junction.** The crew with more people in the ring earns time. If numbers stay level for three seconds, the fighter closest to the centre breaks the tie. Bank eight seconds to launch a push.
 2. **Take their shop.** Follow the arrows. Bank ten seconds at the rival shop within a 28-second push to win. Defenders respawn behind their shop. Attackers get reinforcements from the junction.
 3. **Regroup.** If the defenders hold out, play returns to the junction. Reach halfway during an attack and that crew starts its next push at 50%.
 4. **Sudden death.** If nobody wins in three minutes, the first crew to bank three seconds at the junction wins.
 
-![The junction from High Walk, with the market on the far side](docs/street.jpg)
+![Turn left at Spin City to reach the junction](docs/street.jpg)
 
-### Pick your route
+### Routes in Take the Ends and Push the Trolley
 
 Hold **Tab** to see your crew, cover and the live objective. The other team stays hidden. The match keeps running while you look.
 
-- **High Street** is the quickest way into the circle. Get behind the food trailer to contest the junction or step into the gap for a clear throw. Watch for the N69 when you cross the yellow box.
+- **High Street** bends past two corner shops on the way into the junction. Follow the gold road arrows or cut across the pavement to intercept the other crew. Watch for the N69 when you cross the yellow box.
 - **Market** has amber arches. Cut back out halfway to surprise a rival on the road, or follow the stalls through to the far exit beside their shop.
-- **High Walk** has blue chevrons. Jump onto the first crate, land, then jump again. Look over the trailers and pick your moment to drop into the ring. Your crew needs bodies inside to score.
+- **High Walk** has blue chevrons. Jump onto the first crate, land, then jump again. Look over the street and pick your moment to drop into the ring. Your crew needs bodies inside to score.
 
-![Hold Tab for the street map in Take the Ends](docs/routes.jpg)
+![Hold Tab to see the trolley route and the active radio pad](docs/routes.jpg)
+
+### Breaking a tie
+
+Both street modes favour the crew with more people in the ring. If numbers stay level for three seconds, get closer to the centre than your opponent. The shrinking gold ring shows where to stand.
+
+- **Pirate Radio** opens seven seconds in. Stand on the gold pad for one second to put your crew on air. It wins tied headcounts and speeds up captures and pushes for eight seconds. You need a teammate in the ring to benefit. Opponents can contest the pad or outnumber you at the objective. The next broadcast is across the junction.
+- **Fizz** is on High Walk and in the market. A blue can restores up to 35% of your health and immediately recharges Q. Pick one up by running through it. A can stays put if you already have full health and your special is ready.
+
+![The gold radio pad on the side street](docs/radio.jpg)
 
 An amber cross means the throw would catch on cover. Press **C** to swap shoulders and edge out until it clears. Hold **right click** to halve the spread and aim without assistance.
 
@@ -31,9 +40,9 @@ An amber cross means the throw would catch on cover. Press **C** to swap shoulde
 | Double tap a direction | Dodge. A well-timed dodge takes one second off your special cooldown |
 | Mouse | Look and aim |
 | Hold left click | Attack with automatic reload |
-| Hold right click | Focus for precise throws in Take the Ends |
+| Hold right click | Focus in Take the Ends and Push the Trolley |
 | C | Swap shoulder |
-| Hold Tab | Street map in Take the Ends |
+| Hold Tab | Street map in Take the Ends and Push the Trolley |
 | Q | Use your fighter's special |
 | Shift, Space | Sprint, jump |
 | T, M | Taunt, toggle music |
@@ -43,9 +52,9 @@ An amber cross means the throw would catch on cover. Press **C** to swap shoulde
 
 ![Five modes on the game selection screen](docs/modes.jpg)
 
-**Push the Trolley** puts a sound system on wheels. Outnumber the other crew inside the moving ring to push it, clear everyone out for a burst of speed, or stop it with a tie. Ram the rival shutters to win. After three minutes, the crew that pushed the trolley into the other half wins. If it sits on the halfway line, the first push four metres past the middle wins.
+**Push the Trolley** puts a sound system on wheels. Outnumber them inside the moving ring, win the tiebreak or clear everyone out for a burst of speed. If neither team claims a fresh stretch of road for eight seconds, **Breakaway** speeds up pushes in either direction until a crew takes new ground. Ram the rival shutters to win. After three minutes, the crew that pushed the trolley into the other half wins. If it sits on the halfway line, the first push four metres past the middle wins.
 
-![The speaker trolley on Dodgy Lane](docs/trolley.jpg)
+![The speaker trolley rounding a bend on Dodgy Lane](docs/trolley.jpg)
 
 **Snatch the Crown** is a race to make three deliveries. Run over the crown and bring it within five metres of the other shop. Escort the runner or knock them out to steal it. A dropped crown returns to the junction after ten seconds if nobody grabs it. The leader at three minutes wins, with a next-delivery tiebreak.
 

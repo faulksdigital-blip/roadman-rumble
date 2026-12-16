@@ -1,6 +1,4 @@
-// Take the Ends. Small mobile kitchens break the sightline across the box
-// junction. The gap between each trailer and its low roadblock is walkable.
-// One sheet carries the light boxes, hatch recesses and contractor markings.
+// Cover at the cross street exits, on the short cut and beside the bends.
 function buildJunctionCover(stat, solid) {
   const art=mkCanvas(1024,1024), g=art.getContext('2d');
   const print=new THREE.MeshBasicMaterial({map:texFrom(art)});
@@ -276,8 +274,8 @@ function buildJunctionCover(stat, solid) {
       stat.add(model);
       solid(side*x,side*z,w,d,h);
     };
-    add(kiosk(side===1?0:1),1.9,5.9,5,2.2,2.2);
-    add(roadblock(),-5.25,5.9,3.4,1,1.05);
-    add(side===1?utilities():freight(),-3.1,14.7,2.42,4.5,2.1);
+    add(kiosk(side===1?0:1),26,5.85,5,2.2,2.2);
+    add(roadblock(),3.86,14.05,3.4,1,1.05);
+    add(side===1?utilities():freight(),-7.72,14.35,2.42,4.5,2.1);
   }
 }

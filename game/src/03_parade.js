@@ -100,7 +100,7 @@ function raveTrolley() {
   contact.position.y=.073;
   contact.renderOrder=1;
   root.add(light,contact);
-  return {root,stack,wheels,led,light,materials,travel:0,last:0,finish:0};
+  return {root,stack,wheels,led,light,materials,finish:0};
 }
 function paradeSpill(w,h) {
   const c=mkCanvas(128,128), ctx=c.getContext('2d');
@@ -217,32 +217,60 @@ function gateBanner(team) {
   _labels.set(key,panel);return panel;
 }
 
-// A shallow road decal follows the direction of play, travelling from
-// the junction to the shop. Fades at the goal to leave the ring readable.
-function routeArrows() {
+// A fixed strip follows the same centre line as the trolley. Store actual
+// distance along the road so the chevrons don't stretch or race up a bend.
+function paradeTrack(winding) {
+  const pos=[], uv=[], index=[], station=[];
+  const step=winding ? .125 : 1;
+  let px=0, pz=-46, travel=0;
+  for(let z=-46;z<=46;z+=step){
+    const x=winding?streetX(z):0;
+    const slope=winding?streetSlope(z):0;
+    const inv=1/hyp(slope,1);
+    // Pinch only tight turns where full-width inner edges would cross.
+    const curve=winding ? Math.max(Math.abs(streetSlope(z+step)-slope),
+      Math.abs(slope-streetSlope(z-step)))*inv**3/step : 0;
+    const dx=Math.min(winding?1.17:1.375,.78/Math.max(.01,curve))*inv;
+    const i=station.length;
+    travel+=hyp(x-px,z-pz);px=x;pz=z;
+    pos.push(x-dx,.075,z+dx*slope,x+dx,.075,z-dx*slope);
+    uv.push(0,travel,1,travel);station.push(z,z);
+    if(i)index.push(i-2,i,i-1,i-1,i,i+1);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setAttribute('station',new THREE.Float32BufferAttribute(station,1));
+  g.setIndex(index);
+  return g;
+}
+function routeArrows(track) {
   const shader=new THREE.ShaderMaterial({
-    uniforms:{clockTime:W.laneClock,tint:{value:new THREE.Color()},lengthM:{value:1},bend:{value:0},strength:{value:1},noiseMap:{value:W.water}},
+    uniforms:{clockTime:W.laneClock,tint:{value:new THREE.Color()},fromZ:{value:0},toZ:{value:1},strength:{value:1},noiseMap:{value:W.water}},
     transparent:true,depthWrite:false,
     vertexShader:`
-      uniform float bend;
+      attribute float station;
+      uniform float fromZ,toZ;
+      varying float span;
       varying vec2 st,street;
       void main(){
         vec4 v=modelMatrix*vec4(position,1.);
-        v.x+=bend*(1.-smoothstep(7.5,13.,abs(v.z)));
-        st=uv;street=v.xz;
+        span=(station-fromZ)/(toZ-fromZ);
+        st=vec2(uv.x,uv.y*sign(toZ-fromZ));street=v.xz;
         gl_Position=projectionMatrix*viewMatrix*v;
       }`,
     fragmentShader:`
-      uniform float clockTime,lengthM,strength;
+      uniform float clockTime,strength;
+      varying float span;
       uniform vec3 tint;
       uniform sampler2D noiseMap;
       varying vec2 st,street;
       void main(){
+        if(span<=0. || span>=1.)discard;
         float x=abs(st.x-.5)*2.;
-        float y=st.y*lengthM;
-        float dist=fract((y+.66*x-clockTime*2.65)/4.);
+        float dist=fract((st.y+.66*x-clockTime*2.65)/4.);
         float band=abs(dist-.5);
-        float edge=smoothstep(.0,.03,st.y)*(1.-smoothstep(.92,1.,st.y));
+        float edge=smoothstep(.0,.055,span)*(1.-smoothstep(.91,1.,span));
         float marks=(1.-smoothstep(.038,.059,abs(band-.073)))*.76;
         float a=marks+exp(-12.*band)*.3;
         float wet=texture2D(noiseMap,street*.4).r;
@@ -251,21 +279,14 @@ function routeArrows() {
         #include <colorspace_fragment>
       }`
   });
-  const plane=new THREE.Mesh(new THREE.PlaneGeometry(2.75,1,1,32),shader);
-  plane.position.y=.075;plane.rotation.x=-Math.PI/2;
-  return plane;
+  return new THREE.Mesh(track,shader);
 }
 function plotArrows(mesh,fromZ,toZ,c,alpha){
-  const distance=Math.abs(fromZ-toZ);
-  mesh.visible=distance>1.5;
+  mesh.visible=Math.abs(fromZ-toZ)>1.5 && alpha>.01;
   if(!mesh.visible)return;
-  mesh.scale.y=distance;
-  mesh.position.z=(fromZ+toZ)*.5;
-  mesh.rotation.z=fromZ>toZ?0:Math.PI;
   const u=mesh.material.uniforms;
-  // Curve through the gap between the trailer and the concrete stop.
-  u.bend.value=G.mode==='ends' ? -Math.sign(toZ)*1.88 : 0;
-  u.lengthM.value=distance;u.tint.value.setHex(c);u.strength.value=alpha;
+  u.fromZ.value=fromZ;u.toZ.value=toZ;
+  u.tint.value.setHex(c);u.strength.value=alpha;
 }
 
 function gateMarker() {
@@ -282,10 +303,11 @@ function gateMarker() {
 function buildParade() {
   const materials=gateMaterials();
   const gates=[shopArch(0,materials),shopArch(1,materials)];
-  const arrows=routeArrows(),mark=gateMarker(),target=makeKingRing();
-  const root=grp(gates[0].root,gates[1].root,arrows,mark,target);
+  const bends=paradeTrack(true), straight=paradeTrack(false);
+  const arrows=routeArrows(bends), approach=routeArrows(bends), mark=gateMarker(),target=makeKingRing();
+  const root=grp(gates[0].root,gates[1].root,arrows,approach,mark,target);
   G.scene.add(root);
-  return {root,gates,arrows,mark,target,cols:[],cart:null,carrier:null,oldScale:new THREE.Vector3()};
+  return {root,gates,arrows,approach,bends,straight,mark,target,cols:[],cart:null,carrier:null,oldScale:new THREE.Vector3()};
 }
 function dressCarrier(a,p,h) {
   if(h===p.carrier)return;
@@ -331,6 +353,7 @@ function setupParade(a){
   if(G.mode==='king')return;
   const p=a.parade||(a.parade=buildParade());
   p.root.visible=true;
+  p.arrows.geometry=backstreets()?p.bends:p.straight;
   for(const gate of p.gates){
     const t=gate.team;
     // A second matching storefront at the far end of the legacy map
@@ -353,8 +376,10 @@ function setupParade(a){
       p.cart=raveTrolley();
       p.root.add(p.cart.root);
     }
-    p.cart.last=0;p.cart.travel=0;p.cart.finish=0;
+    p.cart.finish=0;
     p.cart.root.position.set(0,0,0);
+    p.cart.root.rotation.set(0,Math.atan(streetSlope(0)),0);
+    for(const wheel of p.cart.wheels)wheel.rotation.x=0;
     p.cart.root.visible=true;
   }else if(p.cart)p.cart.root.visible=false;
   p.death=false;
@@ -394,13 +419,15 @@ function archTick(gate,dt,attack,slam,clock) {
 }
 function trolleyTick(a,p,dt,clock) {
   const cart=p.cart, r=G.route, z=G.zones[1];
+  const pos=cart.root.position, turn=cart.root.rotation;
+  const prevX=pos.x,prevZ=pos.z,prevYaw=turn.y;
   const naturalEnd=G.over&&Math.abs(r.cart)>=SHOP_Z-.01;
   if(naturalEnd){
     const prev=cart.finish;
     cart.finish+=dt;
     const impact=clamp((cart.finish-.20)/.31,0,1);
-    cart.root.position.z=Math.sign(r.cart)*(SHOP_Z+2.12*impact*impact);
-    cart.root.rotation.x=-.18*Math.sin(impact*Math.PI)*Math.sign(r.cart);
+    pos.set(0,0,Math.sign(r.cart)*(SHOP_Z+2.12*impact*impact));
+    turn.set(-.18*Math.sin(impact*Math.PI)*Math.sign(r.cart),0,0);
     if(prev<.37 && cart.finish>=.37){
       const pos=Math.sign(r.cart)*(SHOP_Z+1.37);
       fxBurst(0,1.4,pos,74,0xffb834,13,.78,.23,19);
@@ -408,12 +435,13 @@ function trolleyTick(a,p,dt,clock) {
       sfxAt('shutter',0,pos);
     }
   } else {
-    cart.root.position.z=a.root.position.z;
-    cart.root.rotation.x=0;
+    pos.copy(a.root.position);
+    turn.set(0,Math.atan(streetSlope(pos.z)),0);
   }
-  const moved=cart.root.position.z-cart.last;
-  cart.last=cart.root.position.z;cart.travel+=moved;
-  for(const wheel of cart.wheels)wheel.rotation.x=cart.travel/.147;
+  // Reversing rolls the wheels backwards. On a corner the outer pair
+  // travel farther than the inner pair by the angle swept times track width.
+  const moved=Math.sign(pos.z-prevZ)*hyp(pos.x-prevX,pos.z-prevZ);
+  for(const wheel of cart.wheels)wheel.rotation.x+=(moved-wheel.position.x*(turn.y-prevYaw))/.147;
   const beat=typeof musicBeat==='function'?musicBeat():0;
   const thump=Math.max(beat,.065+.065*Math.sin(clock*14.66));
   cart.stack.scale.x=cart.stack.scale.z=1+.043*thump;
@@ -425,9 +453,12 @@ function trolleyTick(a,p,dt,clock) {
   // Fade only when the trolley is between the player and the chase camera.
   const hero=G.player,cam=G.camera.position;
   const x=cam.x-hero.x,d=cam.z-hero.z;
-  const t=clamp(((cart.last-hero.z)*d-hero.x*x)/(x*x+d*d+.0001),0,1);
-  const near=hyp(hero.x+x*t,hero.z+t*d-cart.last);
-  const clear=clamp((near-.46)/.78,.16,1);
+  const t=clamp(((pos.z-hero.z)*d+(pos.x-hero.x)*x)/(x*x+d*d+.0001),0,1);
+  const dx=hero.x+x*t-pos.x,dz=hero.z+t*d-pos.z;
+  const sin=Math.sin(turn.y),cos=Math.cos(turn.y);
+  const near=hyp(dx*cos-dz*sin,.76*(dz*cos+dx*sin));
+  const above=lerp(hero.y+1.1,cam.y,t)-2.03;
+  const clear=clamp(Math.max((near-.46)/.78,above/.56),.16,1);
   for(const mat of cart.materials){
     const blend=clear<1;
     if(mat.transparent!==blend) {
@@ -443,8 +474,18 @@ function paradeTick(a,dt,clock,dist) {
   const holder=isCrown&&r.carrier>=0?G.heroes.find(h=>h.id===r.carrier&&h.alive):null;
   const attack=holder?holder.team:isCart?z.owner:r.attack;
   const color=attack>=0?gangOf(attack).color:0xffce3c;
-  p.mark.visible=false;p.target.visible=false;p.arrows.visible=false;
+  p.mark.visible=false;p.target.visible=false;p.arrows.visible=false;p.approach.visible=false;
   if(isCart)trolleyTick(a,p,dt,clock);
+  // Show the way round the blind corners from spawn. Fade before entering
+  // the fight so the ring and the next push stay readable.
+  if(backstreets() && !G.over && G.player.alive){
+    const h=G.player, goal=a.root.position.z;
+    const side=sideOf(MT), behind=(h.z-goal)*side;
+    const fade=clamp((hyp(h.x-z.x,h.z-z.z)-z.r)/6,0,1);
+    if(behind>z.r*.58 && (!isShop || attack!==MT)){
+      plotArrows(p.approach,clamp(h.z+side*3,-46,46),goal+side*z.r*.57,0xffcf4a,.72*fade);
+    }
+  }
   const finish=p.cart?.finish||0;
   for(const gate of p.gates)archTick(gate,dt,attack,finish,clock);
   if(G.sudden&&!p.death){
@@ -478,7 +519,7 @@ function paradeTick(a,dt,clock,dist) {
     a.crown.visible=false;
     p.mark.visible=!G.over;
     const goal=isCart?a.root.position.z:z.z;
-    p.mark.position.set(0,(isCart?3.37:3.62)+.136*Math.sin(clock*4),goal);
+    p.mark.position.set(isCart?a.root.position.x:z.x,(isCart?3.37:3.62)+.136*Math.sin(clock*4),goal);
     if(isCart){
       const direction=-sideOf(MT);
       plotArrows(p.arrows,goal+direction*1.5,direction*SHOP_Z,0xffcc37,.68);
@@ -493,7 +534,7 @@ function paradeTick(a,dt,clock,dist) {
     }
   }
   if(p.mark.visible){
-    const size=clamp(Math.abs(p.mark.position.z-G.camera.position.z)*.081,.88,3.65);
+    const size=clamp(hyp(p.mark.position.x-G.camera.position.x,p.mark.position.z-G.camera.position.z)*.081,.88,3.65);
     p.mark.scale.set(size,size*.6875,1);
   }
 }

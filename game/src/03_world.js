@@ -430,11 +430,11 @@ function laneDetails(stat,bake,cards,random) {
     item.userData.parked = kind || 'car';
     return item;
   }
-  function put(model,x,z,rot=0,col) {
+  function put(model,x,z,rot=0,col,straight=false) {
     model.position.x += x; model.position.z += z; model.rotation.y += rot; stat.add(model);
     if (col) {
       const [w,d,h,dx=0,dz=0] = col;
-      addCol(x+dx,z+dz,w,d,h); bake.contact(x+dx,z+dz,w,d,h);
+      addCol(x+dx,z+dz,w,d,h); if(!straight)bake.contact(x+dx,z+dz,w,d,h);
     }
     if (model.userData.streetSide) {
       const lx = x - model.userData.streetSide * 1.2;
@@ -445,13 +445,13 @@ function laneDetails(stat,bake,cards,random) {
       bake.light(lx,6.49,z,led?'#ffd9a2':'#ffa043',10,.88,1.4,1.35);
     }
     if (model.userData.parked) {
-      bake.contact(x,z,col[0]+.43,col[1]+.11,1.55);
+      if(!straight)bake.contact(x,z,col[0]+.43,col[1]+.11,1.55);
       const side = Math.sin(rot), front = Math.cos(rot), len = model.userData.parked === 'van'?2.54:2.21;
       for (const direction of [-1,1]) for (const e of [-1,1]) {
         const dx = e*.72*front + direction*len*side, dz = direction*len*front-e*.72*side;
         const head = direction > 0;
-        cards.push([x+dx,.74,z+dz,head?1.45:1.28,head?1.15:.84,head?0xfff2d5:0xff3020,head ? .41 : .54,0]);
-        bake.light(x+dx,.74,z+dz,head?'#ffe9c0':'#ff2717',head?3.4:2,head ? .49 : .65,.79,.84);
+        (straight?W.blocks.lights:cards).push([x+dx,.74,z+dz,head?1.45:1.28,head?1.15:.84,head?0xfff2d5:0xff3020,head ? .41 : .54,0]);
+        if(!straight)bake.light(x+dx,.74,z+dz,head?'#ffe9c0':'#ff2717',head?3.4:2,head ? .49 : .65,.79,.84);
       }
     }
     return model;
@@ -564,7 +564,7 @@ function laneDetails(stat,bake,cards,random) {
 
 
 // Bright silhouettes and asymmetry help orient the player early on either side.
-function streetFurniture(stat,bake,cards,random) {
+function streetFurniture(stat,bake,cards,random,original) {
   const iron = 0x17202a, steel = 0x48525c;
   function cable(a,b,sag,width=.036,steps=16) {
     let p = new THREE.Vector3(...a);
@@ -632,7 +632,7 @@ function streetFurniture(stat,bake,cards,random) {
         const paper=B(.08+random()*.12,.006,.075+random()*.23,[0xc7c1ad,0xaea180,0x983932,0x54412e][k%4],xx,.034,zz);
         paper.rotation.set(random()*.14,random()*TAU,random()*.13);stat.add(paper);
       }
-      for(let i=8;i<109;i+=1.36) stat.add(B(.31,.126,.028,steel,e*6.15,.06,s*i));
+      for(let i=8;i<109;i+=1.36) (i<30?original:stat).add(B(.31,.126,.028,steel,e*6.15,.06,s*i));
       // Recessed traffic lamps and the wash of red on a wet junction.
       const tx=e*6.93, tz=s*8.65;
       stat.add(CY(.076,3.84,iron,tx,1.92,tz), B(.43,1.17,.29,iron,tx,3.27,tz),
@@ -692,12 +692,12 @@ function buildWorld(scene) {
   const stat = new THREE.Group();
   // Keep just the four affected frontages in a switchable batch.
   const original=new THREE.Group(), high=new THREE.Group();
-  W.blocks={old:[],ends:[],active:false};
+  W.blocks={old:[],ends:[],lights:[],active:false};
   let seed = 0xd06e71;
   const random = () => { seed = (Math.imul(seed,1664525)+1013904223) >>> 0; return seed / 4294967296; };
   const noise = laneNoise(random), cards = [], bake = laneRadiance(noise);
   const { lamp, park, put, brickwork } = laneDetails(stat,bake,cards,random);
-  W.laneClock = bake.time; W.spill = bake.spill; W.water = noise.texture;
+  W.laneSurface=bake.surface; W.laneClock = bake.time; W.spill = bake.spill; W.water = noise.texture;
   laneSky(scene, random, noise.field);
   laneTarmac(scene, bake, random);
   const building = (cx, cz, w, d, h, style, o = {}) => {
@@ -710,8 +710,15 @@ function buildWorld(scene) {
   };
 
   const flat = (w, d, mat, x, z, y = 0.04, rot = 0) => { const m = new THREE.Mesh(GEO.plane, mat); m.scale.set(w, d, 1); m.rotation.x = -Math.PI / 2; m.rotation.z = rot; m.position.set(x, y, z); m.receiveShadow = true; stat.add(m); return m; };
-  // kerbs
-  for (const s of [1, -1]) for (const [z0, z1] of [[6, 125], [-125, -6]]) stat.add(B(0.3, 0.12, z1 - z0, 0x8a8c90, s * 6.15, 0.06, (z0 + z1) / 2));
+  // Existing straight road and parked vehicles return in the other modes.
+  for(const e of [1,-1]) for(const s of [1,-1]){
+    original.add(B(.3,.12,24,0x8a8c90,e*6.15,.06,18*s));
+    stat.add(B(.3,.12,95,0x8a8c90,e*6.15,.06,77.5*s));
+  }
+  function parkedOnStraight(...args){
+    original.add(put(...args,true));
+    W.blocks.old.push(W.colliders[W.colliders.length-1]);
+  }
   // yellow box junction where the bus crosses
   const bj = mkCanvas(256, 256), bc = bj.getContext('2d'); bc.strokeStyle = '#d9b21c'; bc.lineWidth = 5; bc.strokeRect(4, 4, 248, 248); bc.lineWidth = 3;
   for (let i = -256; i < 512; i += 32) { bc.beginPath(); bc.moveTo(i, 0); bc.lineTo(i + 256, 256); bc.stroke(); bc.beginPath(); bc.moveTo(i + 256, 0); bc.lineTo(i, 256); bc.stroke(); }
@@ -724,9 +731,9 @@ function buildWorld(scene) {
     flat(12, 3, zebMat, 0, s * 42);
     for (const sx2 of [1, -1]) { stat.add(CY(0.07, 2.6, 0x15161a, sx2 * 6.6, 1.3, s * 42), CY(0.07, 0.5, 0xf4f4f4, sx2 * 6.6, 1.3, s * 42), SP(0.22, MB(0xffa200), sx2 * 6.6, 2.75, s * 42)); }
     flat(5, 1.6, paint('BUS LANE'), -3, s * 72);
-    flat(5, 1.6, paint('LOOK BOTH WAYS'), 0, s * 8.2, 0.055);
-    flat(4.4, 1.5, paint(s > 0 ? 'SLOW' : 'SLOWER'), 3, s * 22);
-    flat(4.6, 1.5, paint(s > 0 ? 'SLOWER' : 'SLOW'), 3, s * 19.6);
+    original.add(flat(5, 1.6, paint('LOOK BOTH WAYS'), 0, s * 8.2, 0.055));
+    original.add(flat(4.4, 1.5, paint(s > 0 ? 'SLOW' : 'SLOWER'), 3, s * 22));
+    original.add(flat(4.6, 1.5, paint(s > 0 ? 'SLOWER' : 'SLOW'), 3, s * 19.6));
   }
 
   // ---- buildings (mirrored north/south)
@@ -800,11 +807,11 @@ function buildWorld(scene) {
       put(coneModel(), e * 7.2, Z(46), 0); original.add(put(coneModel(), e * 6.8, Z(12.5), 0));
     }
     // asymmetric dressing per half
-    put(park(0xb3261e), 4.9, Z(30), s > 0 ? 0 : Math.PI, [1.95, 4.4, 1.5]);
-    put(park(0, 'cab'), -4.9, Z(23), s > 0 ? Math.PI : 0, [1.95, 4.6, 1.85]);
+    parkedOnStraight(park(0xb3261e), 4.9, Z(30), s > 0 ? 0 : Math.PI, [1.95, 4.4, 1.5]);
+    parkedOnStraight(park(0, 'cab'), -4.9, Z(23), s > 0 ? Math.PI : 0, [1.95, 4.6, 1.85]);
     put(park(0xf2f2f2, 'van'), 4.9, Z(79), 0, [2.05, 5.1, 2.1]);
     put(park(0x2a5f9e), -4.9, Z(85), Math.PI, [1.95, 4.4, 1.5]);
-    put(park(0x9aa0a6), -4.9, Z(36), 0, [1.95, 4.4, 1.5]);
+    parkedOnStraight(park(0x9aa0a6), -4.9, Z(36), 0, [1.95, 4.4, 1.5]);
     put(skipModel(), -9.2, Z(61), 0, [2.2, 3.6, 1.25]);
     put(benchModel(), 9, Z(51), -Math.PI / 2, [0.6, 1.9, 0.55]);
     put(phoneBox(), 8.8, Z(62), -Math.PI/2, [1.0, 1.0, 2.6]);
@@ -843,9 +850,10 @@ function buildWorld(scene) {
   building(-30, -146, 30, 16, 52, 'tower', { variant: 1, noCol: true }); building(28, -150, 26, 18, 40, 'tower', { variant: 2, noCol: true });
   building(30, 146, 30, 16, 50, 'tower', { variant: 0, noCol: true }); building(-28, 150, 26, 18, 36, 'tower', { variant: 2, noCol: true });
 
-  streetFurniture(stat,bake,cards,random);
+  streetFurniture(stat,bake,cards,random,original);
   W.scenery = mergeStatic(stat);
   W.blocks.facade=mergeStatic(original);
+  laneFlares(W.blocks.facade,W.blocks.lights,bake.time,noise.texture);
   W.blocks.upper=high;
   W.scenery.add(W.blocks.facade);
   scene.add(W.scenery);

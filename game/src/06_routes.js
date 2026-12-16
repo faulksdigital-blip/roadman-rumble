@@ -23,12 +23,16 @@ function streetSpawn(team) {
   return side*spawnLine();
 }
 function moveObjective(x,z,radius) {
+  if(G.route && backstreets()){
+    G.route.tie=0;G.route.closest=-1;
+  }
   Object.assign(G.zones[1],{x,z,r:radius,owner:-1,prog:0,p0:0,p1:0,delta:0});
 }
 function initRoute() {
-  G.sudden=false;G.cartRun=0;G.cartCrew=-1;
+  G.sudden=false;G.leadSound=0;G.cartRun=0;G.cartCrew=-1;
   G.route={phase:G.mode==='ends'?'mid':G.mode,attack:-1,progress:[0,0],until:0,
     carrier:-1,cart:0,ready:0,deliveries:[0,0],returnAt:0,pushes:[0,0],saved:[0,0],lastCall:0};
+  if(backstreets())initBackstreets(G.route);
   if(G.king) moveObjective(0,0,({ends:10,trolley:8,crown:2.3,king:11})[G.mode]);
 }
 function countCircle(dt) {
@@ -41,8 +45,12 @@ function countCircle(dt) {
   }
   z.delta=z.p0-z.p1;
   z.owner=z.delta>0?0:z.delta<0?1:-1;
-  z.prog=Math.sign(z.delta);
-  if(z.owner>=0 && z.owner!==prev) viewEv('lead',z.owner);
+  if(backstreets())settleTie(z,dt,prev);
+  z.prog=z.owner<0 ? 0 : sideOf(z.owner);
+  if(z.owner>=0 && z.owner!==prev && (!backstreets() || G.time>=(G.leadSound||0))) {
+    viewEv('lead',z.owner);
+    G.leadSound=G.time+.85;
+  }
   return z;
 }
 function awardCapture(t) {
@@ -74,6 +82,7 @@ function streetCall(kind,team,uid) {
 function suddenStreet() {
   const r=G.route;
   G.sudden=true; G.busT=999; G.chaos='';
+  r.breakout=false;
   let subtitle;
   if(G.mode==='ends'){
     r.phase='sudden'; r.progress=[0,0]; r.attack=-1; r.until=0;
@@ -91,7 +100,7 @@ function updateEnds(dt) {
   const cutoff=G.sudden?Infinity:shop?Math.min(r.until,STREET_LIMIT):STREET_LIMIT;
   if(t!==-1 && (!shop || r.attack===t)) {
     const old=r.progress[t];
-    const earned=clamp(cutoff-(G.time-dt),0,dt);
+    const earned=clamp(cutoff-(G.time-dt),0,dt)*(radioOwner()===t?1.25:1);
     r.progress[t]=Math.min(goal,old+earned);
     if(shop && r.progress[t]>=SHOP_SECONDS/2 && !r.saved[t]){
       r.saved[t]=SHOP_SECONDS/2;
@@ -123,17 +132,20 @@ function updateTrolley(dt) {
   const clear=t!==-1 && (!z.p0 || !z.p1);
   G.cartRun=clear?(G.cartCrew===t?G.cartRun+dt:dt):0;
   G.cartCrew=t;
+  const metres=cartMetres(r.cart), surge=trolleySurge(r,z,metres,dt);
   if(t!==-1) {
     const momentum=1+clamp((G.cartRun-1)/2,0,1)*.58;
-    const pace=(1.44+.21*(Math.abs(z.delta)-1))*momentum*
-      (G.sudden?1.8:G.time>=150?1.85:G.time>=90?1.5:G.time>=60?1.17:1);
-    const old=r.cart;
-    r.cart=clamp(r.cart-sideOf(t)*pace*dt,-SHOP_Z,SHOP_Z);
-    z.z=r.cart;
+    // Follow the road at constant speed, including the two tight corners.
+    const pace=Math.min(6.6,(2.45+.27*Math.max(0,Math.abs(z.delta)-1))*momentum*
+      (G.sudden?1.8:G.time>=150?1.85:G.time>=90?1.5:G.time>=60?1.17:1)*
+      Math.min(2.25,surge*(radioOwner()===t?1.48:1)));
+    const old=r.cart, limit=G.sudden?4:cartMetres(SHOP_Z);
+    r.cart=cartZ(clamp(metres-sideOf(t)*pace*dt,-limit,limit));
+    z.z=r.cart;z.x=streetX(r.cart);
     if(Math.abs(old)<SHOP_Z-8 && Math.abs(r.cart)>=SHOP_Z-8 && G.time>=r.lastCall) {
       r.lastCall=G.time+12;viewEv('route','near',t);
     }
-    if(Math.abs(r.cart)>=(G.sudden?4:SHOP_Z)){
+    if(Math.abs(cartMetres(r.cart))>=limit-1e-6){
       awardCapture(t);viewEv('end',t);return;
     }
   }
@@ -199,6 +211,7 @@ function lateStreet() { return G.king && G.time>=(G.mode==='king'?75:150); }
 function updateStreet(dt) {
   for (const h of G.heroes) if (!h.alive && (h.respawnT-=dt)<=0) respawnHero(h);
   if(G.mode==='king'){updateKing(dt);return;}
+  if(backstreets())collectSideGoals(dt);
   if(G.mode==='ends')updateEnds(dt);
   else if(G.mode==='crown')updateCrown(dt);
   else updateTrolley(dt);

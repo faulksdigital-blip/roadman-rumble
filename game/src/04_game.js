@@ -457,7 +457,7 @@ function blast(x, y, z, r, dmg, team, src, o = {}) {
     if (u.kind === 'hq') continue;
     const d = hyp(u.x - x, u.z - z) - u.r;
     if (d > r || Math.abs(u.y + u.h * 0.5 - y) > r + 1.5) continue;
-    if (G.mode==='ends' && !losClear(x,y,z,u.x,u.y+u.h*.55,u.z)) continue;
+    if (backstreets() && !losClear(x,y,z,u.x,u.y+u.h*.55,u.z)) continue;
     const k = o.flat ? 1 : 1 - 0.5 * clamp(d / r, 0, 1);
     damage(u, dmg * k, src);
     if (o.knock) knock(u, u.x - x, u.z - z, o.knock * k, o.up || 0);
@@ -594,7 +594,7 @@ function updateProjs(dt) {
       if (c) {
         // Keep the impact on the near face, so splash and returning hoops
         // cannot reach anyone hiding on the other side of a stall.
-        if (G.mode==='ends') {
+        if (backstreets()) {
           if (p.boom?.back) { dead=true; break; }
           p.x-=p.vx*sdt; p.y-=p.vy*sdt; p.z-=p.vz*sdt;
           if (p.boom) { p.boom.back=true; p.hitSet.clear(); break; }
@@ -626,7 +626,7 @@ function updateProjs(dt) {
 function addVehicle(o) {
   const v = Object.assign({ id: _uid++, x: 0, z: 0, dx: 0, dz: 1, speed: 20, dist: 0, maxDist: 30, team: -1, src: null, dmg: 100, knockF: 14, hitR: 2.2, hit: new Set(), wallStop: false }, o);
   v.y=v.vy=0;
-  if (G.mode==='ends' && v.wallStop && v.src) {
+  if (backstreets() && v.wallStop && v.src) {
     v.y=v.src.y;
     if (!losClear(v.src.x,v.y+.72,v.src.z,v.x,v.y+.72,v.z) ||
         pointBlocked(v.x,v.y+.72,v.z)) return null;
@@ -637,7 +637,7 @@ function addVehicle(o) {
 function updateVehicles(dt) {
   for (let i = G.vehicles.length - 1; i >= 0; i--) {
     const v = G.vehicles[i], step = v.speed * dt;
-    const rolling=G.mode==='ends' && v.wallStop;
+    const rolling=backstreets() && v.wallStop;
     // Sweep the front edge before applying hits. A pram launched from High Walk
     // rolls down onto the road instead of appearing inside the platform.
     const room=rolling ? rayWorld(v.x,v.y+.72,v.z,v.dx,0,v.dz,step+v.len) : Infinity;
@@ -682,7 +682,7 @@ function moveUnit(u, dt) {
   u.vy -= 22 * dt; u.y += u.vy * dt;
   // Fast dodges, dashes and knockback should all stop on the near face.
   let clipped=false;
-  if(G.mode==='ends'){
+  if(backstreets()){
     const dx=u.x-ox,dz=u.z-oz,steps=Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))/.4);
     if(steps>1){
       u.x=ox;u.z=oz;
@@ -756,7 +756,7 @@ function tickHero(u, dt) {
     for (const e of G.units) {
       if (!e.alive || e.team === u.team || e.kind === 'hq' || d.hit.has(e.id)) continue;
       if (hyp(e.x - u.x, e.z - u.z) < 1.5 + e.r) {
-        if (G.mode==='ends' && (Math.abs(e.y-u.y)>1.6 || !losClear(u.x,u.y+.8,u.z,e.x,e.y+.8,e.z))) continue;
+        if (backstreets() && (Math.abs(e.y-u.y)>1.6 || !losClear(u.x,u.y+.8,u.z,e.x,e.y+.8,e.z))) continue;
         d.hit.add(e.id); damage(e, d.dmg, u); knock(e, d.dx, d.dz, d.knock, d.up || 3); sfxAt('thwack', e.x, e.z, 0.9); fxBurst(e.x, 1, e.z, 8, 0xffffff, 5, 0.35, 0.2); }
     }
     if (Math.random() < dt * 40) fxSmoke(u.x, 0.3, u.z, 1, 0x999999, 0.4, 0.4, 0.5, 0.3);
@@ -766,8 +766,9 @@ function tickHero(u, dt) {
 function respawnHero(u) {
   const s = sideOf(u.team);
   u.alive = true; u.hp = u.maxHp; u.x = G.king ? rnd(-3.2, 3.2) : u.isPlayer ? 0 : rnd(-5, 5); u.z = G.king ? streetSpawn(u.team) : s * (spawnLine() + rnd(-1,3)); u.y = 0; u.vx = u.vz = u.vy = u.kbx = u.kbz = 0;
+  if(backstreets())u.x=streetX(u.z)+rnd(-1.93,1.93);
   if (G.king) { resolveCircle(u); u.dodgeT=u.dodgeCd=u.nextTap=u.forceT=0; u.onGround = true; u.cdQ = Math.min(u.cdQ, 1.5); }
-  u.slowT = u.stunT = u.burnT = 0; u.ammo = u.def.weapon.mag; u.reloadT = 0; u.yaw = u.team === 0 ? Math.PI : 0; u.mesh.visible = true; u.ai.target = null; u.ai.mode = 'push';
+  u.slowT = u.stunT = u.burnT = 0; u.ammo = u.def.weapon.mag; u.reloadT = 0; u.yaw = streetHeading(u); u.mesh.visible = true; u.ai.target = null; u.ai.mode = 'push';
   u.hist.length = 0; u.histT = 0;
   u.blindT = u.burnAcc = u.burnDps = u.fireCd = u.barkT = u.flashT = 0;
   u.lastHitBy = u.burnSrc = null; u.ai.detourT = u.ai.stuckT = u.ai.thinkT = 0;
@@ -775,7 +776,7 @@ function respawnHero(u) {
   for (const k of ['speedT', 'dmgT', 'drT', 'stealthT', 'rateT', 'healT']) u.buffs[k] = 0;
   setOverride(u, null);
   fxRing(u.x, u.z, 0.5, 3, gangOf(u.team).color, 0.5);
-  if (u.isPlayer) { hudDead(false); CAM.yaw = u.team === 0 ? Math.PI : 0; CAM.pitch = -0.045; }
+  if (u.isPlayer) { hudDead(false); CAM.yaw = u.yaw; CAM.pitch = -0.045; }
   if (u.remote) u.forceT = 0.6;
   if (Math.random() < 0.6) bark(u, pick(u.def.lines.spawn));
 }

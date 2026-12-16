@@ -125,8 +125,8 @@ function kingBlink(u,aim) {
   function landing(x,z,yaw) {
     // A blink can leave a ledge or stay on it, but cannot climb a higher
     // step or pass through a market stall. Check the exit at foot height.
-    const y=G.mode==='ends'?groundAt(x,z,u.y):0;
-    const clearY=(G.mode==='ends'?Math.max(u.y,y):0)+.65;
+    const y=backstreets()?groundAt(x,z,u.y):0;
+    const clearY=(backstreets()?Math.max(u.y,y):0)+.65;
     if(resolveCircle({x,z,y,r:u.r}) || !losClear(u.x,clearY,u.z,x,clearY,z))return null;
     if(G.heroes.some(h=>h!==u && h.alive && hyp(x-h.x,z-h.z)<h.r+u.r))return null;
     return {x,y,z,yaw};

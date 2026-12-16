@@ -245,7 +245,9 @@ function arenaTick(dt) {
   // The host sends the trolley position at the snapshot rate. Only its
   // visual follows smoothly. Capture tests always use the authoritative point.
   const follow=G.mode==='trolley' && NET.role==='guest' && dt && Math.abs(zone.z-a.root.position.z)<2.5;
-  a.root.position.set(zone.x,0,follow?lerp(a.root.position.z,zone.z,1-Math.exp(-dt*17)):zone.z);
+  const shownZ=follow?lerp(a.root.position.z,zone.z,1-Math.exp(-dt*17)):zone.z;
+  a.root.position.set(G.mode==='trolley'?streetX(shownZ):zone.x,0,shownZ);
+  if(backstreets()) streetPickupsTick(a,t);
   a.ring.scale.set(zone.r,1,zone.r);
   const dx=zone.x-G.camera.position.x, dz=zone.z-G.camera.position.z;
   const d=Math.sqrt(dx*dx+dz*dz);

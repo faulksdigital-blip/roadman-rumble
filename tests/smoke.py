@@ -92,6 +92,7 @@ def solo(page):
     page.click("#resume")
     page.wait_for_function("t => !__rr.G.paused && __rr.G.time > t + .1", arg=paused_at)
     check_routes(page)
+    check_side_goals(page)
     page.keyboard.press("p")
     page.click("#quit")
     page.wait_for_selector("#home")
@@ -126,11 +127,14 @@ def check_routes(page):
             for(const [x,z] of route)walk(x,z*s);
             for(const [x,z] of route.reverse())walk(x,z*s);
             walk(-12.15,15*s);
+            place(4.8*s,25*s);
+            for(const [x,z] of [[4.85,19],[3.5,17],[0,15],[-4.85,11.5],[-4.85,5],[0,0]])
+                walk(x*s,z*s);
             place(0,13*s);
             CAM.yaw=s>0?Math.PI:0; CAM.pitch=-.11;
             IN.keys.KeyW=true;
             for(let i=0;i<32;i++)stepGame(.05);
-            if(Math.abs(u.z*s-7-u.r)>.03 || !CAM.coverBlocked)throw Error("Trailer cover failed");
+            if(Math.abs(u.z*s-11.55-u.r)>.03 || !CAM.coverBlocked)throw Error("Corner shop cover failed");
             // Push against the first step, jump and land, then climb to the deck.
             place(8.85,5.1*s);
             CAM.yaw=s>0?0:Math.PI;
@@ -146,7 +150,58 @@ def check_routes(page):
             IN.keys.KeyW=false;
         }
     }""")
-    print("Both markets, both trailer stops and both High Walk climbs passed", flush=True)
+    print("S-bends, markets, corner cover and High Walk passed from both spawns", flush=True)
+
+
+def check_side_goals(page):
+    # Isolate ownership from combat. Let the game count bodies and apply
+    # timers normally, with the same inputs in both objective modes.
+    page.evaluate("""() => {
+        const {G,APP,IN,startMatch,stepGame}=__rr;
+        for(const mode of ['ends','trolley']){
+            APP.mode=mode;startMatch();G.countdown=0;G.events=[];
+            const u=G.player, r=G.route, z=G.zones[1];
+            const [foe,more]=G.heroes.filter(h=>h.team!==u.team);
+            const mate=G.heroes.find(h=>h!==u&&h.team===u.team);
+            const tick=n=>{for(let i=0;i<n;i++)stepGame(.025)};
+            const check=(ok,msg)=>{if(!ok)throw Error(mode+' / '+msg)};
+            const place=(h,x,p)=>Object.assign(h,{x,z:p,y:0,vx:0,vz:0,vy:0,kbx:0,kbz:0,
+                onGround:true,stunT:70,alive:true});
+            for(const h of G.heroes){h.alive=false;h.respawnT=100;}
+            place(u,3.8,0);place(foe,-1,0);
+            tick(110);
+            check(z.owner===-1 && r.cart===0 && r.progress[1]===0,'early tie');
+            tick(13);
+            check(z.owner===1 && (mode==='trolley'?r.cart>0:r.progress[1]>0),'closest player');
+            place(u,0,0);place(foe,3.4,0);tick(2);
+            check(z.owner===0,'counterplay at centre');
+            Object.assign(r.radio,{site:0,ready:0});
+            place(mate,-17,5.65);place(more,-16,5.65);tick(45);
+            check(r.radio.team===-1 && r.radio.progress===0,'contested pad');
+            place(more,-15,12);tick(41);
+            check(r.radio.team===0 && r.radio.site===1 && r.radio.until>G.time+7,'radio capture');
+            place(foe,0,0);place(u,-4,0);tick(1);
+            check(z.owner===0,'radio beats proximity');
+            place(more,-2.1,0);tick(1);
+            check(z.owner===1,'numbers beat radio');
+            for(const h of [u,mate,foe,more])place(h,12+h.id%3,4.25);
+            tick(1);
+            check(z.owner===-1,'no unattended push');
+            place(u,-12.08,-26.82);u.cdQ=9;u.hp=100;tick(1);
+            check(u.hp>100 && u.cdQ===0 && r.fizz[0]>G.time,'Fizz');
+            u.cdQ=6;tick(1);check(u.cdQ>5,'Fizz cannot be farmed');
+            if(mode==='trolley'){
+                r.jam=7.99;place(u,z.x,z.z);tick(1);
+                check(r.breakout,'stalled cart acceleration');
+                for(let i=0;i<100 && r.breakout;i++){place(u,z.x,z.z);tick(1);}
+                check(!r.breakout && r.cart<0,'new ground clears acceleration');
+            }
+            r.radio.until=G.time;tick(1);
+            check(r.radio.team===-1,'radio expired');
+        }
+        APP.mode='ends';
+    }""")
+    print("Tie, centre steal, contested radio, boost, Fizz and breakaway checks passed", flush=True)
 
 
 def private_room(browser, host, errors):
@@ -176,7 +231,7 @@ def private_room(browser, host, errors):
                     && G.countdown <= 0 && G.time > .2 && G.time < 60;
             }""", arg=mode)
             assert page.evaluate("""mode => {
-                const {W}=__rr, ends=mode==='ends';
+                const {W}=__rr, ends=mode==='ends'||mode==='trolley';
                 return !!W.blocks.active===ends && W.blocks.facade.visible!==ends &&
                     W.colliders.some(o=>o.crossroads)===ends &&
                     new Set(W.colliders).size===W.colliders.length &&
@@ -254,11 +309,33 @@ def private_room(browser, host, errors):
     print("Ends dodge, push, checkpoint, defence, second push and shop win passed",flush=True)
 
     switch("trolley")
+    guest.keyboard.down("Tab")
+    guest.wait_for_selector("#hud.plan-open", state="attached")
+    guest.keyboard.up("Tab")
+    guest.wait_for_selector("#hud.plan-open", state="detached")
+    # One second on a side pad awards the same benefit in both browsers.
+    host.evaluate("""() => {
+        const {G}=__rr, a=G.route.radio, h=G.player;
+        Object.assign(a,{site:0,ready:0,team:-1,until:0,progress:0,taking:-1});
+        Object.assign(h,{x:-17,z:5.65,vx:0,vz:0,kbx:0,kbz:0,stunT:1.5});
+        for(const bot of G.heroes)if(bot!==h&&!bot.remote){
+            Object.assign(bot,{x:0,z:bot.team===0?30:-30,stunT:3});
+        }
+    }""")
+    guest.wait_for_function("__rr.G.route.radio.team===0 && __rr.G.route.radio.site===1")
+    host.evaluate("""() => {
+        const {G}=__rr,h=G.player;
+        Object.assign(h,{x:-12.08,z:26.82,hp:140,cdQ:9,stunT:1});
+    }""")
+    guest.wait_for_function("__rr.G.route.fizz.some(t=>t>__rr.G.time)")
+    assert host.evaluate("__rr.G.player.cdQ===0 && __rr.G.player.hp>140")
+    print("Trolley map, radio capture and Fizz replication passed",flush=True)
     host.evaluate("""() => {
         const {G}=__rr;
-        G.heroes.forEach((h,i)=>{if(!h.remote){h.x=i%3-1;h.z=h.team===0?0:-25;}});
+        G.heroes.forEach((h,i)=>{if(!h.remote){h.x=i%3-1;h.z=h.team===0?0:-26;h.stunT=3;}});
+        G.route.cart=G.zones[1].z=G.zones[1].x=0;
     }""")
-    guest.wait_for_function("__rr.G.route.cart<-.45 && __rr.G.zones[1].z<-.4")
+    guest.wait_for_function("__rr.G.route.cart<-.85 && __rr.G.zones[1].z<-.7 && __rr.G.zones[1].x>.25")
     host.evaluate("""() => {
         const {G}=__rr;
         for (const h of G.heroes) if(!h.remote) h.z=h.team===1 ? 0 : 22;

@@ -77,7 +77,13 @@ function startMatch(mp) {
         // One opponent rotates wide to cover the flank in relaxed solo.
         u.ai.wide=G.casual && team===1 && i===2;
         if(G.casual && mine)u.dmgBase=G.intro?1.28:1.12;
-        u.x=slots[i]*sideOf(team);u.mesh.position.x=u.x;
+        u.x=slots[i]*sideOf(team);
+        if(backstreets()){
+          u.z=sideOf(team)*25.5;
+          u.x=streetX(u.z)+u.x*.61;
+          u.yaw=streetHeading(u);
+        }
+        u.mesh.position.set(u.x,u.y,u.z);
         u.cdQ=p.bot ? 5+i : 0;u.cdE=0;u.ult=0;u.bounty=0;
         if (!p.bot) {u.name=p.name;u.pid=p.pid||0;u.look=p.look;}
         if(mine) G.player=u;
@@ -110,10 +116,10 @@ function startMatch(mp) {
     if (h===G.player && !mp?.guest) h.look=equippedLook(h.def.id);
     dressFighter(h,h.look);
   }
-  if(G.mode==='ends') setCrossroads();
+  if(backstreets()) setCrossroads();
   setupArena();
-  if(G.mode==='ends')resetEndsNavigation();
-  CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = -0.045; CAM.cur = CAM.dist; CAM.wobble = 0;
+  if(backstreets())resetEndsNavigation();
+  CAM.yaw = streetHeading(G.player); CAM.pitch = -0.045; CAM.cur = CAM.dist; CAM.wobble = 0;
   hudSetup();
   show('#menu', false); show('#end', false); show('#pause', false); show('#lobby', false); show('#hud', true);
   G.running = true; APP.state = 'game'; APP.last = performance.now();

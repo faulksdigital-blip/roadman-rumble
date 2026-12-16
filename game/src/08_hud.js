@@ -163,10 +163,10 @@ function streetScore(E,z,carrier) {
     if (HUD.last.phase) kingPop(E.kclock,[{scale:1.13},{scale:1}],260);
     HUD.last.phase=rule;
   }
-  const line=overtime?4:SHOP_Z;
+  const line=overtime?4:G.mode==='trolley'?Math.round(cartMetres(SHOP_Z)):SHOP_Z;
   // Round the displacement only once. The two distances always add up to
   // the length of the street, even when the cart sits at a half metre.
-  const cart=G.mode==='trolley'?clamp(Math.round(sideOf(MT)*r.cart),-line+Number(!G.over),line-Number(!G.over)):0;
+  const cart=G.mode==='trolley'?clamp(Math.round(sideOf(MT)*cartMetres(r.cart)),-line+Number(!G.over),line-Number(!G.over)):0;
   for(let i=0;i<2;i++) {
     const t=i?1-MT:MT, team=i?'Them':'Us', side=E.kScores[i];
     if(king) {
@@ -195,7 +195,7 @@ function streetScore(E,z,carrier) {
   }
   if(G.mode==='trolley') {
     // A left-to-right readout from our doorstep to theirs, also for team B.
-    const progress=clamp(.5-sideOf(MT)*r.cart/(line*2),0,1);
+    const progress=clamp(.5-sideOf(MT)*cartMetres(r.cart)/((overtime?4:cartMetres(SHOP_Z))*2),0,1);
     setStyle('k-cart',E.kcart,'left',(100*progress).toFixed(2)+'%');
     setStyle('k-cart-tint',E.kcart,'--push',z.owner<0?'#ffce50':gangOf(z.owner).css);
   }
@@ -231,6 +231,17 @@ function streetOrder(E,u,z,carrier) {
       G.mode==='trolley'?'Keep pushing!' : shop ? (defending?'Hold them off!':'Taking their shop') :
       G.mode==='ends'?'Taking the junction':'Hold it!';
   }
+  if(backstreets() && inside && tied && mine>0) {
+    if(radioOwner()>=0)title=z.owner===MT?'Our radio wins ties':'Outnumber them!';
+    else if(r.tie<TIE_TIME-1e-6) {
+      title='Get closer';summary='Tie breaks in '+Math.ceil(TIE_TIME-r.tie)+'s';
+    }else{
+      title=z.owner===MT?'Hold the centre':G.mode==='trolley'?'Hug the trolley':'Get to the centre';
+      summary=z.owner<0?'Level':z.owner===MT?'We’re closest':'They’re closest';
+    }
+    tint=z.owner<0?'#ffcf51':z.owner===MT?'var(--mine)':'var(--theirs)';
+  }else if(inside && r.breakout && leading)title='Breakaway!';
+  if(backstreets() && inside && !tied && !leading && radioOwner()===MT)title='Even the numbers!';
   setStyle('k-color',E.korder,'--c',tint);
   setText('k-title',E.korder.children[1],title);
   setText('k-zone',E.korder.lastChild,summary);
@@ -269,7 +280,7 @@ function updateKingHud(E,u,dt) {
     setText('k-dodge',E.kdodge.children[1],dodge?'Dodge  '+dodge.toFixed(1)+'s':teachDodge?'Double-tap a direction to dodge':'Dodge ready');
     setStyle('k-dodge-fill',E.kdodge.lastChild,'transform','scaleX('+clamp(1-dodge/2.4,0,1).toFixed(2)+')');
   }
-  const routes=G.mode==='ends', peeking=routes && G.time>4;
+  const routes=backstreets(), peeking=routes && G.time>4;
   E.kteach.classList.toggle('show-routes',routes);
   E.kteach.classList.toggle('show-peek',peeking);
   E.kteach.hidden = G.time>(routes?8:4) || !u.alive || HUD.hintT>0 || G.over;
@@ -385,7 +396,7 @@ function hudUpdate(dt) {
   setText('status', E.state, state);
   E.state.classList.toggle('stealth', state === 'Hidden');
   E.cross.classList.toggle('hot', !!CAM.aimUnit);
-  E.cross.classList.toggle('blocked',G.mode==='ends' && !!CAM.coverBlocked);
+  E.cross.classList.toggle('blocked',backstreets() && !!CAM.coverBlocked);
   setStyle('spread', E.cross, '--gap', Math.round(8 + (u.sprinting ? 4 : 0) + Math.min(8, CAM.recoil * 200) - CAM.zoomK * 4) + 'px');
   if (!u.alive) setText('deadt', E.dead.children[1], 'Merked by ' + HUD.killer + '  /  Back on road in ' + Math.max(1, Math.ceil(u.respawnT)) + 's');
   if (G.king) { updateKingHud(E,u,dt); return; }
@@ -472,7 +483,7 @@ function drawOverlay(dt) {
   const c = HUD.el.overlay, x = HUD.ovx, w = c.width, h = c.height, u = G.player;
   const sc = clamp(Math.min(h / 900, w / 1320), 0.76, 1.65);
   x.clearRect(0, 0, w, h);
-  const plan = G.mode==='ends' && G.running && !G.over && !G.paused && !!IN.keys.Tab;
+  const plan = backstreets() && G.running && !G.over && !G.paused && !!IN.keys.Tab;
   HUD.el.hud.classList.toggle('plan-open',plan);
   if(plan) { x.save();drawEndsPlan(x,w,h);x.restore();return; }
   if (!G.running || G.over || (G.king && G.countdown>0)) return;
@@ -496,7 +507,7 @@ function drawOverlay(dt) {
     const p = toScreen(e.x, e.y + (carrier ? 3.16 : e.h + (hero ? 0.43 : 0.25)), e.z, w, h);
     if (!p || p[1] < 0.12 * h || p[1] > h * 0.95) continue;
     // Prevent a long row of names visible through buildings.
-    if (hero && foe && (!focus || G.mode==='ends') && !losClear(CAM.pos.x, CAM.pos.y, CAM.pos.z, e.x, e.y + e.h, e.z)) continue;
+    if (hero && foe && (!focus || backstreets()) && !losClear(CAM.pos.x, CAM.pos.y, CAM.pos.z, e.x, e.y + e.h, e.z)) continue;
     const k = clamp(24 / dist, 0.67, 1.04) * sc, col = gangOf(e.team).css;
     if (bar) {
       const bw = (hero ? 72 : e.kind === 'tower' ? 52 : e.big ? 45 : 26) * k;
@@ -548,6 +559,7 @@ function drawOverlay(dt) {
     hudLabel(x, 'RIGHT CLICK TO CANCEL', w / 2, h * 0.57 + 22 * sc, 14 * sc, '#fff');
     return;
   }
+  if(backstreets())drawSideGoals(x,u,w,h,sc);
   if (G.king) drawStreetPin(x,u,w,h,sc);
   else drawObjective(x, u, w, h, sc);
 }
@@ -567,12 +579,13 @@ function drawStreetPin(ctx,u,w,h,sc) {
   const off=v.z>1 || v.z<0 || Math.abs(v.x)>.91;
   const tagged=crown && runner && !off &&
     (dist>22 || !losClear(CAM.pos.x,CAM.pos.y,CAM.pos.z,ox,runner.y+2.4,oz));
-  if(!off && !tagged) return;
+  const hidden=backstreets() && !off && dist>z.r+3 && !losClear(CAM.pos.x,CAM.pos.y,CAM.pos.z,ox,2.3,oz);
+  if(!off && !tagged && !hidden) return;
   const turn=Math.sin(CAM.yaw)*dz-Math.cos(CAM.yaw)*dx;
   if(Math.abs(turn)>.1 || !HUD.turn) HUD.turn=turn<0?-1:1;
   const side=HUD.turn;
   const x=off ? (side<0 ? .065 : .935)*w : (1+v.x)*w*.5;
-  const y=off ? .47*h : clamp((1-v.y)*h*.5-18*sc,h*.25,h*.79);
+  const y=off ? .47*h : clamp((1-v.y)*h*.5-18*sc,h*.25,(hidden ? .385 : .79)*h);
   const tint=crown&&runner ? gangOf(runner.team).css :
     shop && G.route.attack===1-MT ? '#ff6358' : '#ffdb56';
   ctx.save();ctx.translate(x,y);ctx.scale(sc,sc);

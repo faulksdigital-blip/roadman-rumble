@@ -19,7 +19,7 @@ function endsThrowOrigin(u) {
   return [u.x+dx*k,y,u.z+dz*k];
 }
 function muzzleOf(u) {
-  if (G.mode==='ends') return endsThrowOrigin(u);
+  if (backstreets()) return endsThrowOrigin(u);
   const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw);
   return [u.x - fz * 0.42 + fx * 0.55, u.y + (u.def && u.def.scooter ? 1.2 : 1.5), u.z + fx * 0.42 + fz * 0.55];
 }
@@ -54,7 +54,7 @@ function tryFire(u, aim) {
   if (w.mag) u.ammo--;
   u.anim.aimT = 0.7; u.anim.kick = 0.3; u.aimPitch = Math.asin(clamp(aim.dy, -1, 1));
   if (u.buffs.stealthT > 0) u.buffs.stealthT = Math.min(u.buffs.stealthT, 0.6); // shooting gives the game away
-  const focused=G.mode==='ends' && (u.remote ? u.focused : me && IN.alt && !G.auto);
+  const focused=backstreets() && (u.remote ? u.focused : me && IN.alt && !G.auto);
   const life = w.range / w.speed, sp = w.spread * (focused ? .5 : 1) + (u.blindT > 0 ? 0.12 : 0);
   let d;
   switch (w.kind) {
@@ -77,7 +77,7 @@ function startDash(u, aim, o) {
   if(G.casual && u===G.player) {
     // Intersect the dash ray with an inset circle. Only brake on the far
     // edge, never stop an intentional dash out of danger.
-    const zone=G.zones[1], x=u.x-(G.mode==='ends'?zone.x:0), z=u.z-(G.mode==='ends'?zone.z:0);
+    const zone=G.zones[1], x=u.x-(backstreets()?zone.x:0), z=u.z-(backstreets()?zone.z:0);
     const along=-(dx*x+dz*z), radius=zone.r-1.2;
     const chord=radius*radius-(x*x+z*z-along*along);
     if(chord>0 && (along>0 || hyp(x,z)<4))

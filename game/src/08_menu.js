@@ -55,15 +55,15 @@ function updateOptions(){
 const PLAYBOOK = {
   ends:{
     line:'Take the junction. Storm their shop.',
-    brief:'Outnumber them in the circle, then follow it to their shop.',
+    brief:'Stick together or send one mate to Pirate Radio to win ties.',
     rules:`Hold the junction for 8 seconds. You’ve then got ${PUSH_SECONDS} seconds to hold their shop for 10. Reach 5 seconds and you keep that progress on future pushes. If time runs out, both crews head back to the middle. After 3 minutes, hold the junction for 3 seconds to win.`,
-    tip:'Hold Tab for routes. Cut through the market or make two jumps onto High Walk.'
+    tip:'Hold Tab for routes. Grab a blue Fizz can to heal and get your special back.'
   },
   trolley:{
-    line:'Walk it straight through their shop.',
-    brief:'Stay beside the trolley. The larger crew decides which way it rolls.',
-    rules:'Outnumber them beside the trolley to push it. Equal numbers stop it. Ram their shutters or keep it in their half at 3 minutes. If it’s bang in the middle, push it 4 metres into their half to win.',
-    tip:'Save Q for a crowd. Clear the trolley and walk it down the road.'
+    line:'Roll it through their shutters.',
+    brief:'Stay close on the bends. A mate at Pirate Radio can swing a tie.',
+    rules:'Outnumber them at the trolley. After 8 seconds without new ground, the next push speeds up. Reach their shop or keep it in their half at 3 minutes. If it’s level, push 4 metres to win.',
+    tip:'Level numbers? Get close to the trolley or hold Pirate Radio to win ties for your crew.'
   },
   crown:{
     line:'Grab the crown. Get it to their shop.',
@@ -136,8 +136,9 @@ function showRules(mode){
   show('#easy-rules',!!rules); show('#advanced-rules',!rules);
   if (rules) {
     $('#easy-rules .lead-rule').textContent=mode==='ends'?'Outnumber them in the circle, then storm their shop.':rules.line+' '+rules.brief;
-    $('#match-rule').textContent=rules.rules;
-    for(const row of $$('#easy-rules .ends-key')) row.hidden=mode!=='ends';
+    const streets=mode==='ends'||mode==='trolley';
+    $('#match-rule').textContent=rules.rules+(streets?' Tied for 3 seconds? Whoever gets closest to the centre wins the tie. Hold Pirate Radio for 1 second to win ties and push faster for 8 seconds. Blue Fizz cans restore health and recharge Q.':'');
+    for(const row of $$('#easy-rules .ends-key')) row.hidden=!streets;
   }
 }
 function bindMenu(){

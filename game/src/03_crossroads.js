@@ -20,6 +20,7 @@ function resetCrossroads(){
   const b=W.blocks;
   if(!b?.active)return;
   b.active=false;
+  if(b.pickups)b.pickups.visible=false;
   b.facade.visible=true;b.street.visible=false;
   swapFrontages(b.ends,b.old);
   resetEndsNavigation();
@@ -34,6 +35,9 @@ function setCrossroads(){
       b.ends.push(c);return c;
     };
     buildEstateArches(stat,solid);
+    buildCorners(stat,solid);
+    buildYards(stat,solid);
+    buildStreetPaint(stat);
     buildJunctionCover(stat,solid);
     buildMarket(stat,solid);
     buildHighWalk(stat,(...args)=>{solid(...args).highWalk=true;});
@@ -89,7 +93,7 @@ function buildShopCover(stat,solid){
     const pad=PL(w+.66,d+.66,mat,x,.071,z);pad.rotation.x=-Math.PI/2;stat.add(pad);
   }
   for(const s of [-1,1]){
-    const x=-1.25*s,z=35.4*s;
+    const x=3.65*s,z=35.4*s;
     solid(x,z,2.3,1.5,2.05);shadow(x,z,2.3,1.5);
     stat.add(B(2.26,1.85,1.44,0x697e89,x,1.03,z),
       B(2.32,.13,1.52,0xb9c9c8,x,1.985,z),B(2.28,.17,1.49,iron,x,.15,z));
@@ -104,7 +108,7 @@ function buildShopCover(stat,solid){
       stat.add(B(1.7,.04,.078,MB(0x9cffff),x,1.72,face+.048*d));
       for(let n=0;n<6;n++)stat.add(B(1.91,.033,.065,shade,x,.422+n*.063,face+.022*d));
     }
-    const a=1.8*s,b=28.9*s;
+    const a=-3.75*s,b=28.9*s;
     solid(a,b,3.5,1.2,1.15);shadow(a,b,3.5,1.2);
     for(let i=-1;i<=1;i++){
       const px=a+i*1.16;

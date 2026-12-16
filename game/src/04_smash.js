@@ -254,7 +254,7 @@ function finishStreet(winner) {
   const z=G.mode==='trolley'?G.route.cart:
     G.mode==='ends' && !G.sudden ? goal:
     G.mode==='crown' && (G.route.deliveries[winner]>=CROWN_GOAL || G.sudden) ? goal:0;
-  const focus={x:0,z};
+  const focus={x:G.mode==='trolley'?streetX(z):0,z};
   // The final impact is a local victory animation. Never turn a result
   // into more deaths, grant extra XP or alter a late match snapshot.
   const launched=[];
@@ -263,7 +263,7 @@ function finishStreet(winner) {
   bringStreet();
   const [r,g,b]=rgbOf(tint);
   for(const h of G.heroes){
-    if(!h.alive || h.team===winner || hyp(h.x,h.z-z)>11.5)continue;
+    if(!h.alive || h.team===winner || hyp(h.x-focus.x,h.z-z)>11.5)continue;
     launchRagdoll(h,focus,true);
     launched.push(h);
   }
@@ -272,7 +272,7 @@ function finishStreet(winner) {
   for(let i=0;i<96;i++) {
     const a=TAU*i/96,dx=Math.sin(a),dz=Math.cos(a),v=rnd(4.8,12);
     const local=i%4===0;
-    const x=(local?G.player.x:0)+dx, pz=(local?G.player.z:z)+dz;
+    const x=(local?G.player.x:focus.x)+dx, pz=(local?G.player.z:z)+dz;
     confetti.push({x,y:1.14,z:pz,vx:dx*v,vy:rnd(4,11),vz:dz*v,t:0,side:rnd(-1,1),
       spin:rnd(3,11),size:rnd(.17,.32),max:rnd(1.25,2.45),
       color:i%3===0?tint:i%3===1?0xffc431:0xfffbea});

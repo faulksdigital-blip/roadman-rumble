@@ -10,6 +10,12 @@ const STREET_EVENTS = {
 };
 function planKing() {
   if(G.mode!=='king'){
+    // Let flanks earn the reset and heal in the two street modes.
+    if(backstreets()){
+      G.events=[{at:30,kind:'bus'},{at:62,kind:'dark'},{at:92,kind:'bus'},
+        {at:121,kind:'ice'},{at:155,kind:'bus'}];
+      G.nextEvent=0;G.busT=999;return;
+    }
     const bag=[];
     G.events=[30,60,90,107,124,141,157,171].map((at,i)=>{
       if(!bag.length) bag.push('bus','food','ice','reset','dark');
@@ -49,7 +55,7 @@ function kingRain() {
     const a=angle+TAU*i/6,r=i%2?6.2:10.8;
     const z=G.zones[1];
     const x=clamp(z.x+Math.sin(a)*r,-7,7), f=z.z+Math.cos(a)*r;
-    kingMeal(pointBlocked(x,.5,f)?0:x,f,i*.075);
+    kingMeal(pointBlocked(x,.5,f)?(backstreets()?streetX(f):0):x,f,i*.075);
   }
 }
 function kingEvent(kind) {
@@ -99,7 +105,10 @@ function streetEvents() {
   if(!event) return;
   const until=event.at-G.time;
   // The N69 crosses the junction. Don't warn about a distant bus during a siege.
-  if(!event.warned && until<=3.25 && event.kind==='bus' && Math.abs(G.zones[1].z)>14) event.kind='food';
+  if(!event.warned && until<=3.25 && event.kind==='bus' && Math.abs(G.zones[1].z)>14) {
+    if(backstreets()){G.nextEvent++;G.busT=999;return;}
+    event.kind='food';
+  }
   if(until<=0){
     G.nextEvent++; G.busT=999; kingEvent(event.kind);
   } else if(until<=3.25) {
