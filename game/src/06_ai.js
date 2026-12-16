@@ -3,7 +3,7 @@
 // ============================================================================
 const GOLDEN_START = 360, GOLDEN_END = 420;
 function teamObjective(team) {
-  if (G.rush || G.zones[1]?.showdown) return 1;
+  if (G.king || G.rush || G.zones[1]?.showdown) return 1;
   if (team === 0) { for (let i = 0; i < 3; i++) if (G.zones[i].owner !== 0) return i; return 'hq'; }
   for (let i = 2; i >= 0; i--) if (G.zones[i].owner !== 1) return i; return 'hq';
 }
@@ -128,6 +128,102 @@ function updatePet(u, dt) {
 }
 
 // ---------------------------------------------------------------- hero bots
+const KING_BOT_RANGE = { mealdeal: 13, doris: 17, pullup: 9, arry: 25, shazza: 21, dazza: 16 };
+
+// A crew fights for space in the circle. Split targets instead of having
+// all three fighters chase the nearest human, and leave spawn areas alone.
+function kingBotTarget(u, ring, rookie) {
+  let best = null, score = Infinity;
+  for (const e of G.heroes) {
+    if (!e.alive || e.team === u.team || (rookie && e.human && G.time < 5)) continue;
+    const fromRing = hyp(e.x - ring.x, e.z - ring.z);
+    if (fromRing > ring.r + 5) continue;
+    const distance = hyp(e.x - u.x, e.z - u.z);
+    if (distance > Math.min(27, KING_THROWS[u.def.id].range) || (e.buffs.stealthT > 0 && distance > 6)) continue;
+    if (u.blindT > 0 && distance > 6) continue;
+    let weight = distance + (fromRing > ring.r ? 9 : 0) - (u.ai.rival === e ? 2 : 0);
+    for (const mate of G.heroes) {
+      if (mate !== u && mate.alive && mate.team === u.team && mate.ai.rival === e) weight += e.human ? 16 : 6;
+    }
+    if (e.human) weight += rookie ? 10 : 2;
+    if (weight < score && losClear(u.x, u.y + 1.3, u.z, e.x, e.y + e.h * .58, e.z)) {
+      best = e; score = weight;
+    }
+  }
+  return best;
+}
+
+function updateKingBot(u, dt) {
+  if (u.dash) return;
+  if (u.stunT > 0) { u.vx = u.vz = 0; return; }
+  const ring = G.zones[1], ai = u.ai, rookie = G.intro && u.team !== G.player.team;
+  const soft = rookie || G.diff.id === 'soft';
+  const dx = ring.x - u.x, dz = ring.z - u.z, dist = hyp(dx,dz);
+  ai.thinkT -= dt;
+  if (ai.thinkT <= 0) {
+    ai.thinkT = rnd(.19, .33);
+    const target = kingBotTarget(u, ring, rookie);
+    if (target !== ai.rival) ai.react = soft ? .39 : .17;
+    // Damage can set ai.target immediately. Keep the role-based choice
+    // independent so a new player's first hit doesn't draw the whole team.
+    ai.rival = target;
+    const error = rookie ? .105 : (NET.inMatch || G.botTeam[u.team]) ? G.diff.botErr : .054;
+    ai.errX = rnd(-error, error);
+    ai.errY = rnd(-error, error) * .54;
+  }
+  const t = ai.rival?.alive ? ai.rival : null;
+  const front = sideOf(u.team), speed = u.speed * speedMul(u);
+  // Stagger entries and hold separate lanes. Alternate a short, readable
+  // sideways step with a pause so new players can line up a throw.
+  ai.strafeT -= dt;
+  if (ai.strafeT <= 0) {
+    ai.strafeT = rnd(1.35, 2.6);
+    const lane = u.id % 3 - 1;
+    ai.holdX = clamp(lane * .46 + rnd(-.21,.21), -.67,.67);
+    ai.holdZ = front * rnd(-.08,.47);
+  }
+  const oldX = u.vx, oldZ = u.vz;
+  const bus = G.vehicles.find(v => v.vtype === 'bus');
+  const crossing = bus && (u.x - bus.x) * bus.dx;
+  u.sprinting = false;
+  if (!soft && crossing > 4 && crossing < 22 && Math.abs(u.z - bus.z) < 2.7) {
+    steer(u, u.x, bus.z + (u.z >= bus.z ? 4 : -4), speed, dt);
+  } else if (ai.wide && G.time%15 < (G.intro?10:7)) {
+    // Play off the outside shoulder. Two teammates still contest the ring.
+    steer(u,(Math.floor(G.time/15)%2 ? 1 : -1)*6.7,front*10.4,speed*.87,dt);
+  } else if (dist > ring.r * .88) {
+    const pace = rookie && G.time < 4 ? .67 : 1;
+    steer(u, ring.x + ai.holdX * ring.r, ring.z + ai.holdZ * ring.r, speed * pace, dt);
+  } else {
+    const x = ring.x + ai.holdX * ring.r, z = ring.z + ai.holdZ * ring.r;
+    if (hyp(x - u.x, z - u.z) > .7) steer(u, x, z, speed * (soft ? .46 : .68), dt);
+    else u.vx = u.vz = 0;
+  }
+  if (G.chaos === 'ice' && u.onGround) {
+    const grip = 1 - Math.exp(-dt * 2.2);
+    u.vx = lerp(oldX, u.vx, grip); u.vz = lerp(oldZ, u.vz, grip);
+  }
+  ai.abT -= dt; ai.react = Math.max(0, (ai.react || 0) - dt);
+  const w = KING_THROWS[u.def.id];
+  if (!t) {
+    if (hyp(u.vx,u.vz) > .5) u.yaw = angLerp(u.yaw, Math.atan2(u.vx,u.vz), Math.min(1, dt * 8));
+    if (u.ammo < w.mag * .5) startReload(u);
+    return;
+  }
+  const x = t.x - u.x, z = t.z - u.z, d = hyp(x,z) || .1;
+  const yaw = Math.atan2(x,z);
+  u.yaw = angLerp(u.yaw, yaw, Math.min(1,dt * 8));
+  if ((rookie && G.time < 5) || ai.react || Math.abs(angDiff(u.yaw,yaw)) > .32 || d > w.range) return;
+  const lead = d / w.speed * (soft ? .28 : .66);
+  const aim = aimAt(u, t.x + t.vx*lead + z*ai.errX, t.y + t.h*.58 + ai.errY*d, t.z + t.vz*lead - x*ai.errX);
+  // Let the player try the special before the opening volley of knockbacks.
+  if (u.cdQ <= 0 && ai.abT <= 0 && G.time > (rookie ? 10 : 4) + u.id % 4) {
+    ai.abT = rnd(.45,1.05);
+    if (d < KING_BOT_RANGE[u.def.id] && castAbility(u,'q',aim)) return;
+  }
+  if (u.fireCd <= 0 && tryFire(u,aim) && soft && Math.random() < .25) u.fireCd += .26;
+}
+
 function botAbilities(u, t, d, aim) {
   const A = ABIL[u.def.id].ai, ai = u.ai;
   const near = enemiesIn(u.x, u.z, 10, u.team).filter((e) => !e.isStatic).length;
@@ -139,6 +235,7 @@ function botAbilities(u, t, d, aim) {
   if (u.cdE <= 0 && see && A.e(u, c)) castAbility(u, 'e', aim);
 }
 function updateBot(u, dt) {
+  if (G.king) { updateKingBot(u, dt); return; }
   const ai = u.ai, def = u.def, w = def.weapon;
   if (u.stunT > 0) { u.vx = u.vz = 0; return; }
   if (u.dash) return;

@@ -24,11 +24,12 @@ const FIREWORK_COLS = [0xff4d6d, 0x4dd2ff, 0xffe14d, 0x7dff6b, 0xff8a2a, 0xd67bf
 
 function startReload(u) {
   const w = u.def.weapon; if (!w.mag || u.reloadT > 0 || u.ammo >= w.mag) return;
-  u.reloadT = w.reload; if (u.human) viewEv('snd', u.id, 'reload');
+  u.reloadT = G.king ? Math.min(1.1, w.reload) : w.reload;
+  if (u.human) viewEv('snd', u.id, 'reload');
 }
 function tryFire(u, aim) {
   if (u.fireCd > 0 || u.reloadT > 0 || u.stunT > 0 || u.dash || !u.alive) return false;
-  const w = u.def.weapon;
+  const w = G.king ? KING_THROWS[u.def.id] : u.def.weapon;
   if (w.mag && u.ammo <= 0) { startReload(u); return false; }
   const m = muzzleOf(u), me = u === G.player;
   // Carry the fractional frame on consecutive throws so the cadence holds at 30 Hz.
@@ -39,12 +40,12 @@ function tryFire(u, aim) {
   const life = w.range / w.speed, sp = w.spread + (u.blindT > 0 ? 0.12 : 0);
   let d;
   switch (w.kind) {
-    case 'wing': d = spreadDir(aim, sp); shoot(u, 'wing', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: 0.22, life }); break;
-    case 'cd': d = spreadDir(aim, sp); shoot(u, 'cd', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: 0.28, life, spin: 26 }); break;
-    case 'eel': for (let i = 0; i < w.pellets; i++) { d = spreadDir(aim, sp); shoot(u, 'eel', m[0], m[1], m[2], d[0], d[1], d[2], w.speed * rnd(0.85, 1.1), { dmg: w.dmg, r: 0.22, life, knock: 1.2 }); } fxSmoke(m[0], m[1], m[2], 3, 0xbbbbbb, 0.5, 0.4, 0.5, 0.35); break;
-    case 'slipper': d = spreadDir(aim, sp); shoot(u, 'slipper', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: 0.3, life, spin: 16, tumble: true }); break;
-    case 'rocket': d = spreadDir(aim, sp); shoot(u, 'rocket', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, aoe: w.aoe, aoeDmg: w.aoeDmg, r: 0.26, life, wobble: 7, trail: 0xffc94a, fxColor: pick(FIREWORK_COLS), knock: 4 }); break;
-    case 'hoop': d = spreadDir(aim, sp); shoot(u, 'hoop', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: 0.62, life: 6, spin: 24, pierce: true, boom: { t: 0, out: life, speed: w.speed, back: false } }); break;
+    case 'wing': d = spreadDir(aim, sp); shoot(u, 'wing', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: w.radius || 0.22, life }); break;
+    case 'cd': d = spreadDir(aim, sp); shoot(u, 'cd', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: w.radius || 0.28, life, spin: 26 }); break;
+    case 'eel': for (let i = 0; i < w.pellets; i++) { d = spreadDir(aim, sp); shoot(u, 'eel', m[0], m[1], m[2], d[0], d[1], d[2], w.speed * rnd(0.85, 1.1), { dmg: w.dmg, r: w.radius || 0.22, life, knock: 1.2 }); } fxSmoke(m[0], m[1], m[2], 3, 0xbbbbbb, 0.5, 0.4, 0.5, 0.35); break;
+    case 'slipper': d = spreadDir(aim, sp); shoot(u, 'slipper', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: w.radius || 0.3, life, spin: 16, tumble: true }); break;
+    case 'rocket': d = spreadDir(aim, sp); shoot(u, 'rocket', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, aoe: w.aoe, aoeDmg: w.aoeDmg, r: w.radius || 0.26, life, wobble: 7, trail: 0xffc94a, fxColor: pick(FIREWORK_COLS), knock: 4 }); break;
+    case 'hoop': d = spreadDir(aim, sp); shoot(u, 'hoop', m[0], m[1], m[2], d[0], d[1], d[2], w.speed, { dmg: w.dmg, r: w.radius || 0.62, life: 6, spin: 24, pierce: true, boom: { t: 0, out: life, speed: w.speed, back: false } }); break;
   }
   sfxAt(w.kind, u.x, u.z, me ? 1 : 0.45);
   fxBurst(m[0], m[1], m[2], 2, 0xffe2a0, 2, 0.12, 0.2, 0);
@@ -54,7 +55,16 @@ function tryFire(u, aim) {
 
 function startDash(u, aim, o) {
   const [dx, dz] = flatDir(u, aim);
-  u.dash = { t: 0, time: o.time, dx, dz, speed: o.dist / o.time, dmg: o.dmg, knock: o.knock, up: o.up, hit: new Set(), prop: o.prop };
+  let distance=o.dist;
+  if(G.casual && u===G.player) {
+    // Intersect the dash ray with an inset circle. Only brake on the far
+    // edge, never stop an intentional dash out of danger.
+    const along=-(dx*u.x+dz*u.z), radius=G.zones[1].r-1.2;
+    const chord=radius*radius-(u.x*u.x+u.z*u.z-along*along);
+    if(chord>0 && (along>0 || hyp(u.x,u.z)<4))
+      distance=Math.min(distance,Math.max(4,along+Math.sqrt(chord)));
+  }
+  u.dash = { t: 0, time: o.time*distance/o.dist, dx, dz, speed: o.dist / o.time, dmg: o.dmg, knock: o.knock, up: o.up, hit: new Set(), prop: o.prop };
   if (o.prop) u.mesh.add(o.prop);
   u.kbx = u.kbz = 0; sfxAt('dash', u.x, u.z, 1);
 }
@@ -198,6 +208,14 @@ const ABIL = {
 
 function castAbility(u, slot, aim) {
   if (!u.alive || u.stunT > 0 || u.dash) return false;
+  if (G.king) {
+    if (slot !== 'q' || u.cdQ > 0) return false;
+    const special = KING_SPECIAL[u.def.id];
+    if (special.cast(u, aim) === false) return false;
+    u.cdQ = special.cd;
+    u.anim.cheer = 0.42;
+    return true;
+  }
   const A = ABIL[u.def.id];
   if (slot === 'q') { if (u.cdQ > 0) return false; if (A.q(u, aim) === false) return false; u.cdQ = u.def.q.cd; }
   else if (slot === 'e') { if (u.cdE > 0) return false; if (A.e(u, aim) === false) return false; u.cdE = u.def.e.cd; }

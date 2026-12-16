@@ -9,6 +9,7 @@ const W = {
   hqFrontZ: 109, spawnZ: 99,
   hqMesh: [null, null], hqCol: [null, null], hqTrim: [null, null], banners: [[], [], []], bannerMats: {}, rings: [], fills: [],
   sun: null, rain: null,
+  power: { value:1 }, frost: { value:0 },
 };
 const _EMPTY = [];
 const cellKey = (cx, cz) => (cx + 64) * 256 + (cz + 64);
@@ -207,7 +208,7 @@ function laneRadiance(noise) {
     mat.customProgramCacheKey = () => 'laneRain';
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, {
-        laneWet:{ value:noise.texture }, laneTime:time,
+        laneWet:{ value:noise.texture }, laneTime:time, lanePower:W.power, laneFrost:W.frost,
         laneShade:{ value:shade.texture }, laneLight:{ value:diffuse.texture },
         laneLow:{ value:low.texture }, laneHigh:{ value:high.texture },
       });
@@ -216,7 +217,7 @@ function laneRadiance(noise) {
       s.fragmentShader = `
         varying vec3 laneWorld;
         uniform sampler2D laneLight, laneWet, laneHigh, laneLow, laneShade;
-        uniform float laneTime;
+        uniform float laneTime, lanePower, laneFrost;
       ` + s.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 p = laneWorld.xz, delta = p - cameraPosition.xz;
         float eye = max(0.35, cameraPosition.y);
@@ -241,9 +242,13 @@ function laneRadiance(noise) {
         float occ = texture2D(laneShade,at).r;
         float fleck = clamp(.83 + (water.g-.5)*.55 + (ripples.g-.5)*.7, .36, 1.3);
         outgoingLight *= (1.-.52*wet) * fleck;
-        outgoingLight += light*light * (.23 + diffuseColor.rgb*2.45) * fleck;
+        outgoingLight += light*light * (.23 + diffuseColor.rgb*2.45) * fleck * lanePower;
         vec3 skyTint = vec3(.052,.099,.162) * (.7+water.r*.5);
-        outgoingLight += glass * fleck * (skyTint + refl*refl * 2.37);
+        outgoingLight += glass * fleck * (skyTint + refl*refl * 2.37) * lanePower;
+        if(laneFrost>0.) {
+          float ice = smoothstep(.27,.82,water.r + ripples.b*.21);
+          outgoingLight += vec3(.12,.34,.6) * (.22 + ice * ice * fleck) * laneFrost;
+        }
         outgoingLight *= occ;
         #include <opaque_fragment>
       `);
@@ -322,7 +327,7 @@ function laneFlares(scene, cards, time, texture) {
     geo.setAttribute(name, new THREE.Float32BufferAttribute(data,n));
   }
   const mat = new THREE.ShaderMaterial({
-    uniforms:{ clockTime:time, field:{value:texture} },
+    uniforms:{ clockTime:time, field:{value:texture}, lanePower: W.power },
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
     vertexShader:`
       attribute vec4 tint;
@@ -340,7 +345,7 @@ function laneFlares(scene, cards, time, texture) {
     `,
     fragmentShader:`
       varying vec2 coord; varying vec4 light; varying float kind;
-      uniform sampler2D field; uniform float clockTime;
+      uniform sampler2D field; uniform float clockTime, lanePower;
       void main(){
         vec2 q = 2.*coord-1.;
         float fade;
@@ -356,7 +361,7 @@ function laneFlares(scene, cards, time, texture) {
           float k = q.x + (plume-.5)*.57;
           fade = smoothstep(.23,.78,plume) * exp(-5.*k*k) * (1.-coord.y) * smoothstep(0.,.22,coord.y);
         }
-        gl_FragColor = vec4(light.rgb, light.a * fade);
+        gl_FragColor = vec4(light.rgb, light.a * fade * lanePower);
         #include <colorspace_fragment>
       }
     `
@@ -817,7 +822,8 @@ function buildWorld(scene) {
   building(30, 146, 30, 16, 50, 'tower', { variant: 0, noCol: true }); building(-28, 150, 26, 18, 36, 'tower', { variant: 2, noCol: true });
 
   streetFurniture(stat,bake,cards,random);
-  scene.add(mergeStatic(stat));
+  W.scenery = mergeStatic(stat);
+  scene.add(W.scenery);
 
   // Capture rings share the same reticle texture. Keep the road visible through
   // a captured area and concentrate the team colour in the edge markings.

@@ -3,6 +3,8 @@ const HUD = { el: {}, bannerT: 0, hintT: 0, hurtK: 0, hitT: 0, feed: [], v: new 
 
 // Single-colour stencils, one per ability. No symbol font or network dependency.
 const hudPaths = {
+  ball:'M2 12a10 10 0 1 1 20 0 10 10 0 1 1-20 0Zm10-5 5 4-2 5H9l-2-5 5-4Zm0 0V2M7 11 2 9m15 2 5-2M9 16l-3 4m9-4 3 4',
+  scooter:'M4 16h15l2-7h-4m-6 7v-5H5L3 5m6 14a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm11 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM8 6h4M1 12h2',
   nan: 'M3 6l6 8h11v3H7L2 9m7 8-3 5m10-5 3 5M4 4v2h2V4zM9 4h11M15 1v10',
   fryer: 'M3 10h17l-3 10H6L3 10Zm16 2 4-6M6 7 5 3m5 4V2m4 5 1-4m2 4 1-2m-8 9v2m4-2v2',
   sound:'M5 2h14v20H5z M10 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M8 15a4 4 0 1 0 8 0 4 4 0 1 0-8 0',
@@ -58,6 +60,113 @@ function hudInit() {
   E.hit.innerHTML = '<i></i><b></b>';
   E.hud.insertAdjacentHTML('beforeend', '<div id="r-capture" hidden><span></span><div><i></i></div></div>');
   E.cap = $('#r-capture'); E.capBar = E.cap.querySelector('i');
+  initKingHud(E);
+}
+
+// The centre circle is the only scoring objective in King. Keep its instructions
+// and scores together, leaving the middle of the street clear for the action.
+const kingIcons = { mealdeal:'bike', pullup:'sound', arry:'ball', doris:'scooter', dazza:'smoke', shazza:'pram' };
+function initKingHud(E) {
+  E.hud.insertAdjacentHTML('beforeend', `
+    <div id="k-play">
+      <div id="k-score">
+        <div class="k-side" id="k-us"><span>Us</span><b>0</b><i></i></div>
+        <div id="k-clock"><b>1:30</b><span>First to 30</span></div>
+        <div class="k-side" id="k-them"><span>Them</span><b>0</b><i></i></div>
+      </div>
+      <div id="k-order"><i></i><b></b><span></span></div>
+      <div id="k-count" hidden><b></b><span>Outnumber them in the circle to score</span></div>
+      <div id="k-teach">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move</span></div>
+        <div><svg viewBox="0 0 24 24"><rect x="5" y="1" width="14" height="22" rx="7"/><path d="M12 1v9m-7 0h14"/><path d="M12 1v9H5Q5 1 12 1Z" fill="currentColor"/></svg><span>Aim &amp; hold to attack</span></div>
+      </div>
+      <div id="k-power"><i></i><kbd>Q</kbd><div><b></b><span></span></div><em></em></div>
+      <div id="k-ko" hidden>KO!</div>
+      <div id="k-reload" hidden>Reloading</div>
+    </div>`);
+  E.vitals = $('#vitals');
+  E.vitals.insertAdjacentHTML('beforeend', '<div id="k-face"><div class="face"></div></div>');
+  for (const id of ['us','them','clock','order','count','teach','power','ko','reload','face']) E['k'+id] = $('#k-'+id);
+  E.kScores = [E.kus, E.kthem].map(el => ({ el, number:el.querySelector('b'), fill:el.querySelector('i') }));
+  E.kName = E.kpower.querySelector('b'); E.kReady = E.kpower.querySelector('span');
+  E.kSeconds = E.kclock.querySelector('b'); E.kRule = E.kclock.querySelector('span');
+}
+function setupKingHud(E,d) {
+  E.hud.classList.toggle('k-active', !!G.king);
+  E.hud.classList.toggle('k-start', !!G.king);
+  E.hud.classList.remove('k-double','r-golden');
+  if (!G.king) return;
+  const idx = Object.keys(HEROES).indexOf(d.id);
+  E.kface.style.setProperty('--pos', (idx%3*50)+'% '+(idx>2?100:0)+'%');
+  E.kpower.lastElementChild.innerHTML = hudIcon(kingIcons[d.id]);
+  E.kName.textContent = KING_SPECIAL[d.id].name;
+  E.kko.hidden = true;
+  HUD.kUsed = false; HUD.kPrompt = false; HUD.kKoT = 0;
+  for (const side of E.kScores) side.number.textContent = '0';
+}
+function kingPop(el,frames,duration) {
+  if (APP.set.shake && el.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    el.animate(frames, {duration, easing:'ease-out'});
+  }
+}
+function updateKingHud(E,u,dt) {
+  const z = G.zones[1], count = Math.max(0,Math.ceil(G.countdown || 0));
+  const doubled = G.time >= 75, seconds = Math.max(0,Math.ceil(KING_LIMIT-G.time));
+  const tiedAtTime = !seconds && Math.floor(G.held[0])===Math.floor(G.held[1]);
+  E.hud.classList.toggle('k-double',doubled);
+  setText('k-clock',E.kSeconds,tiedAtTime?'OT':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'));
+  setText('k-rule',E.kRule,tiedAtTime ? 'Next point' : doubled ? '2× points' : 'First to '+KING_GOAL);
+  if (HUD.kWarning && HUD.bannerT>0) {
+    const remaining = clamp(Math.ceil(3.25-(HUD.kWarning.duration-HUD.bannerT)),1,3);
+    setText('k-warn',E.banner.children[0],HUD.kWarning.title+' '+remaining);
+  }
+  for (let i=0; i<2; i++) {
+    const t = i ? 1-MT : MT, value = clamp(G.held[t],0,KING_GOAL), side = E.kScores[i];
+    const score = Math.floor(value);
+    if (score > (HUD.last['k-score'+i] || 0)) kingPop(side.number,[
+      {transform:'scale(1.28)'},{transform:'scale(1)'}
+    ],220);
+    setText('k-score'+i,side.number,score);
+    setStyle('k-fill'+i,side.fill,'transform','scaleX('+(value/KING_GOAL).toFixed(3)+')');
+    side.el.classList.toggle('winning',z.owner === t);
+  }
+  // Count down over the empty court, then move the call to action under the score.
+  const starting = count>0 || G.time<.65;
+  E.kcount.hidden = !starting;
+  E.hud.classList.toggle('k-start',starting);
+  if (starting && HUD.last.kcount !== count) {
+    setText('kcount',E.kcount.firstChild,count||'Go!');
+    E.kcount.lastChild.hidden = !count;
+    kingPop(E.kcount.firstChild,[{scale:1.32},{scale:1}],230);
+  }
+  const dx = z.x-u.x, dz = z.z-u.z;
+  const gap = hyp(dx,dz)-z.r, inside = gap<=0;
+  const mine = MT===0?z.p0:z.p1, opp = MT===0?z.p1:z.p0;
+  const leading = mine>opp, tied = mine===opp;
+  const title = !inside ? 'Get in the circle' : tied ? 'Contested' : leading ? 'Hold it!' : 'Knock them out!';
+  const tint = !inside ? '#fff' : tied ? '#ffcf51' : leading ? 'var(--mine)' : 'var(--theirs)';
+  setStyle('k-color',E.korder,'--c',tint);
+  setText('k-title',E.korder.children[1],title);
+  setText('k-zone',E.korder.lastChild,inside ? mine+' vs '+opp : Math.ceil(gap)+' m');
+  E.korder.firstChild.hidden = inside;
+  if (!inside) {
+    const angle = CAM.yaw-Math.atan2(dx,dz);
+    setStyle('k-angle',E.korder.firstChild,'transform','rotate('+angle.toFixed(2)+'rad)');
+  }
+  E.korder.hidden = starting || !u.alive || HUD.bannerT>0 || G.over;
+  E.kteach.hidden = G.time>4 || !u.alive || HUD.hintT>0 || G.over;
+  const cd = Math.max(0,u.cdQ), skill=KING_SPECIAL[u.def.id];
+  const ready = cd<=0 && u.alive && !count;
+  if (cd>0) HUD.kUsed = true;
+  if (ready && !HUD.kPrompt && G.time>1) { HUD.kPrompt=true; HUD.kPromptAt=G.time; }
+  const nudge = ready && HUD.kPrompt && !HUD.kUsed && G.time-HUD.kPromptAt<7;
+  E.kpower.classList.toggle('nudge',nudge);
+  E.kpower.classList.toggle('ready',ready);
+  setStyle('k-charge',E.kpower.firstChild,'transform','scaleX('+clamp(1-cd/skill.cd,0,1).toFixed(2)+')');
+  const prompt = !ready ? (cd>0 ? 'Ready in '+Math.ceil(cd)+'s' : 'Special') : nudge ? 'Press Q' : 'Ready';
+  setText('k-ready',E.kReady,prompt);
+  E.kreload.hidden = !(u.reloadT>0 && u.alive && !G.over);
+  if (HUD.kKoT>0 && (HUD.kKoT-=dt)<=0) E.kko.hidden=true;
 }
 
 function hudSetup() {
@@ -83,11 +192,13 @@ function hudSetup() {
   });
   E.feed.replaceChildren(); E.dead.hidden = E.cap.hidden = true;
   E.hit.className = ''; E.banner.classList.remove('show'); E.hint.classList.remove('show');
-  HUD.mapBase = drawMapBase();
+  HUD.mapBase = G.king ? null : drawMapBase();
+  setupKingHud(E,d);
 }
 
 function hudBanner(title, sub, color = '#fff', dur = 3) {
   const b = HUD.el.banner; if (!b) return;
+  HUD.kWarning = G.king && / in 3$/i.test(title) ? {title:title.slice(0,-2), duration:dur} : null;
   b.children[0].textContent = title; b.children[1].textContent = sub || ''; b.style.setProperty('--c', color);
   b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); HUD.bannerT = dur;
 }
@@ -110,12 +221,16 @@ function hudFeed(html) {
   }
   HUD.el.feed.append(li);
   HUD.feed.push({ li, t: 5 });
-  if (HUD.feed.length > 4) HUD.feed.shift().li.remove();
+  if (HUD.feed.length > (G.king ? 2 : 4)) HUD.feed.shift().li.remove();
 }
 function hudHitmarker(kill) {
   const h = HUD.el.hit;
   if (!kill && HUD.hitT > 0 && h.classList.contains('kill')) return;
   h.className = kill ? 'kill' : 'on'; HUD.hitT = kill ? 0.42 : 0.12;
+  if (G.king && kill) {
+    HUD.el.kko.hidden=false; HUD.kKoT=.82;
+    kingPop(HUD.el.kko,[{scale:1.55},{scale:1}],250);
+  }
 }
 function hudHurt(amt) { HUD.hurtK = Math.min(1, HUD.hurtK + amt / 90); }
 function hudDead(show, killer) {
@@ -147,6 +262,14 @@ function hudUpdate(dt) {
   E.hud.classList.toggle('r-build', !!IN.build);
   setStyle('hp', E.hpb, 'transform', 'scaleX(' + hp.toFixed(3) + ')');
   setText('hpt', E.hpt.firstChild, Math.ceil(Math.max(0, u.hp)));
+  const burning = u.burnT > 0 || !!(u.flags & 64);
+  const state = !u.alive ? '' : u.stunT > 0 ? 'Stunned' : u.blindT > 0 ? 'Vape cloud' : burning ? 'Burning' : u.buffs?.stealthT > 0 ? 'Hidden' : '';
+  setText('status', E.state, state);
+  E.state.classList.toggle('stealth', state === 'Hidden');
+  E.cross.classList.toggle('hot', !!CAM.aimUnit);
+  setStyle('spread', E.cross, '--gap', Math.round(8 + (u.sprinting ? 4 : 0) + Math.min(8, CAM.recoil * 200) - CAM.zoomK * 4) + 'px');
+  if (!u.alive) setText('deadt', E.dead.children[1], 'Merked by ' + HUD.killer + '  /  Back on road in ' + Math.max(1, Math.ceil(u.respawnT)) + 's');
+  if (G.king) { updateKingHud(E,u,dt); return; }
   setText('money', E.money, quid(G.money[MT]));
   setText('inc', E.income, '+' + (+G.income[MT]).toFixed(1) + '/s');
   const overtime = G.time >= GOLDEN_START;
@@ -155,10 +278,6 @@ function hudUpdate(dt) {
   setText('clock', E.clock, (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s);
   setText('wave', E.wave, G.rush ? 'Rush' : overtime ? (seconds ? 'Overtime' : 'Tiebreak') : G.wave ? 'Wave ' + G.wave : 'Get ready');
   E.hud.classList.toggle('r-golden', overtime);
-  const burning = u.burnT > 0 || !!(u.flags & 64);
-  const state = !u.alive ? '' : u.stunT > 0 ? 'Stunned' : u.blindT > 0 ? 'Vape cloud' : burning ? 'Burning' : u.buffs?.stealthT > 0 ? 'Hidden' : '';
-  setText('status', E.state, state);
-  E.state.classList.toggle('stealth', state === 'Hidden');
   for (let i = 0; i < 2; i++) {
     const t = i === 0 ? MT : 1 - MT, hq = G.hq[t], bar = i === 0 ? E.hq0b : E.hq1b;
     const pct = G.rush ? G.held[t] / RUSH_GOAL : clamp(hq.hp / hq.maxHp, 0, 1);
@@ -189,9 +308,6 @@ function hudUpdate(dt) {
     b.classList.toggle('sel', IN.build === t.id);
     b.classList.toggle('poor', G.money[MT] < t.cost || n >= MAX_TOWERS);
   });
-  E.cross.classList.toggle('hot', !!CAM.aimUnit);
-  setStyle('spread', E.cross, '--gap', Math.round(8 + (u.sprinting ? 4 : 0) + Math.min(8, CAM.recoil * 200) - CAM.zoomK * 4) + 'px');
-  if (!u.alive) setText('deadt', E.dead.children[1], 'Merked by ' + HUD.killer + '  /  Back on road in ' + Math.max(1, Math.ceil(u.respawnT)) + 's');
   updateCapture(u);
 }
 
@@ -237,14 +353,18 @@ function drawOverlay(dt) {
   const c = HUD.el.overlay, x = HUD.ovx, w = c.width, h = c.height, u = G.player;
   const sc = clamp(Math.min(h / 900, w / 1320), 0.76, 1.65);
   x.clearRect(0, 0, w, h);
-  if (!G.running || G.over) return;
+  if (!G.running || G.over || (G.king && G.countdown>0)) return;
   G.camera.updateMatrixWorld();
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
-  for (const e of G.units) {
+  // Reserve the sightline for the current target. Suppress overlapping
+  // nameplates instead of stacking labels over the crown or the reticle.
+  const labels = HUD.namePositions || (HUD.namePositions=[]); labels.length=0;
+  const subjects = G.king && CAM.aimUnit ? [CAM.aimUnit,...G.units.filter(e=>e!==CAM.aimUnit)] : G.units;
+  for (const e of subjects) {
     if (!e.alive || e.kind === 'hq') continue;
     const hero = e.kind === 'hero', dist = hyp(e.x - CAM.pos.x, e.z - CAM.pos.z);
     if (dist > (hero ? 68 : 38)) continue;
-    const foe = e.team !== MT, bark = e.barkT > 0 && dist < 27;
+    const foe = e.team !== MT, bark = e.barkT > 0 && dist < 27 && (!G.king || e===u);
     if (foe && hero && e.buffs.stealthT > 0 && dist > 9) continue;
     const full = e.hp >= e.maxHp - 0.5, focus = CAM.aimUnit === e;
     const bar = e !== u && (hero || focus || !full || e.kind === 'tower' || (foe && dist < 20));
@@ -257,11 +377,16 @@ function drawOverlay(dt) {
     if (bar) {
       const bw = (hero ? 72 : e.kind === 'tower' ? 52 : e.big ? 45 : 26) * k;
       const bh = Math.max(2, Math.round((hero ? 5 : 3) * k)), bx = Math.round(p[0] - bw / 2), by = Math.round(p[1] - bh);
+      if (G.king) {
+        const half = focus || (dist<14&&!foe) ? Math.max(bw*.57, e.name.length*k*4.3) : bw*.55;
+        if(labels.some(item=>Math.abs(item.x-p[0])<half+item.half+6 && Math.abs(item.y-by)<28*sc))continue;
+        labels.push({x:p[0],y:by,half});
+      }
       x.globalAlpha = focus ? 1 : clamp(1.22 - dist / 83, 0.48, 1);
       x.fillStyle = '#080a0de6'; x.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
       x.fillStyle = col; x.fillRect(bx, by, bw * clamp(e.hp / e.maxHp, 0, 1), bh);
       if (hero && (dist < 36 || focus)) {
-        hudLabel(x, e.name.toUpperCase(), p[0], by - 12 * k, Math.max(11, 16 * k), '#fff');
+        if (!G.king || focus || (dist<14 && !foe)) hudLabel(x, e.name.toUpperCase(), p[0], by - 12 * k, Math.max(11, 16 * k), G.king ? col : '#fff');
         if (foe) {
           x.beginPath(); x.moveTo(bx - 12 * k, by - 2 * k); x.lineTo(bx - 5 * k, by - 2 * k);
           x.lineTo(bx - 8 * k, by + 5 * k); x.fillStyle = '#ff5648'; x.fill();
@@ -279,6 +404,7 @@ function drawOverlay(dt) {
   for (let i = G.texts.length - 1; i >= 0; i--) {
     const t = G.texts[i]; t.t += dt;
     if (t.t >= t.life) { G.texts.splice(i, 1); continue; }
+    if (G.king && String(t.text).includes('£')) continue;
     const p = toScreen(t.x, t.y + t.t * 1.6, t.z, w, h); if (!p) continue;
     x.globalAlpha = clamp((1 - t.t / t.life) * 3, 0, 1);
     hudLabel(x, t.text, p[0], p[1], t.size * sc * (1 + Math.max(0, 0.15 - t.t) * 3), t.color, true);
@@ -298,7 +424,7 @@ function drawOverlay(dt) {
     hudLabel(x, 'RIGHT CLICK TO CANCEL', w / 2, h * 0.57 + 22 * sc, 14 * sc, '#fff');
     return;
   }
-  drawObjective(x, u, w, h, sc);
+  if (!G.king) drawObjective(x, u, w, h, sc);
 }
 
 function drawObjective(x, u, w, h, sc) {

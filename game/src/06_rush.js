@@ -1,7 +1,7 @@
 // Junction Rush uses the same zone simulation, but only B changes hands.
 // Claim the block once, then bank time until the rival crew neutralises it.
 const RUSH_GOAL = 30, RUSH_LIMIT = 90;
-function spawnLine() { return G.rush ? 36 : W.spawnZ; }
+function spawnLine() { return G.king ? 24 : G.rush ? 36 : W.spawnZ; }
 
 function updateRush(dt, junction) {
   const owner = junction.owner;

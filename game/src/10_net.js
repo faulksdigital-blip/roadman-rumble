@@ -6,7 +6,7 @@
 // ============================================================================
 const NET = {
   role: null, inMatch: false, ws: null, pid: 0, room: '', name: '',
-  players: [], cfg: { rush:false, gangs: ['mandem', 'firm'], diff: 'proper' }, myTeam: 0, myHero: 'mealdeal',
+  players: [], cfg: { king:true, rush:false, gangs: ['mandem', 'firm'], diff: 'proper' }, myTeam: 0, myHero: 'mealdeal',
   ev: [], sendT: 0, inT: 0, myUid: 0, proxies: new Map(), projs: new Map(), haz: new Map(), veh: new Map(),
   cnt: { q: 0, e: 0, f: 0, r: 0, t: 0 }, fire: false, lastSnapAt: 0, roster: [],
 };
@@ -36,6 +36,10 @@ function ntag(uid, name, team) {
 function applyView(type, a) {
   const me = myUid(), mine = gangOf(MT), theirs = gangOf(1 - MT);
   switch (type) {
+    case 'blink': if(a[0]===me){ CAM.yaw=a[1]; CAM.pitch=-.04; } break;
+    case 'streetHit': streetHit(...a); break;
+    case 'lead': sfx(a[0]===MT?'bell':'nope',.34); break;
+    case 'point': if(a[0]===MT)sfx('coin', a[1]%5===0?.36:.1); break;
     case 'hint': if (a[0] === me) hudHint(a[1]); break;
     case 'dmg': if (a[0] === me) { hudHitmarker(false); RAW.floatText(a[1], a[2], a[3], String(a[4]), a[5] ? '#ffd447' : '#ffffff', a[5] ? 20 : 15, 0.7); } break;
     case 'hurt': if (a[0] === me) { if (Number.isFinite(a[2])) { G.hurtDir=a[2]; G.hurtAt=G.time; } hudHurt(a[1]); G.shake = Math.min(1, G.shake + a[1] / 120); sfx('hurt', clamp(a[1] / 60, 0.3, 1)); } break;
@@ -44,6 +48,24 @@ function applyView(type, a) {
     case 'towerdead': hudFeed(ntag(a[0], a[1], a[2]) + ' flattened ' + (a[4] === MT ? 'your ' : 'their ') + '<b>' + a[3] + '</b>'); break;
     case 'kill': {
       const [kid, kname, kteam, khero, vid, vname, vteam, verb, streak] = a;
+      if(G.king) {
+        const victim=G.heroes.find(h=>h.id===vid), source=G.heroes.find(h=>h.id===kid);
+        if(victim)kingKO(victim,source);
+        if(!NET.inMatch && APP.set.shake && !G.finishBeat && (G.held[MT]>=27 || G.time>85) && source===G.player) {
+          G.finishBeat=true; G.slowMoment=.47;
+        }
+        if(source?.def.id==='doris') say("Someone's nan just folded another one!");
+        else if(source===G.player) {
+          const lines={
+            mealdeal:'Extra hot. No refund.',
+            pullup:'That mixtape finally did some damage.',
+            arry:'Straight into the top bins!',
+            dazza:'Now you see him. Now you need a new tracksuit.',
+            shazza:'That pram has right of way.'
+          };
+          say(pick([lines[source.def.id]||'Mind the kerb!', 'Send them the bus fare.', 'That was personal.']));
+        }
+      }
       hudFeed(ntag(kid, kname, kteam) + ' ' + verb + ' ' + ntag(vid, vname, vteam));
       if (kid === me && khero && kid !== vid) {
         hudHitmarker(true); sfx('merk');
@@ -120,8 +142,9 @@ function netOnServer(d) {
     case 'created':
       NET.role = 'host'; NET.pid = d.pid; NET.room = d.code;
       NET.players = [{ pid: d.pid, name: NET.name, team: 0, hero: NET.myHero }];
-      NET.myTeam = 0; NET.cfg.gangs = [APP.sel.gang, APP.sel.opp==='random'?Object.keys(GANGS).find(k=>k!==APP.sel.gang):APP.sel.opp]; NET.cfg.diff=APP.sel.diff; NET.cfg.rush=false; showLobby(); hostBroadcastLobby(); break;
-    case 'joined': NET.role = 'guest'; NET.players = []; NET.pid = d.pid; NET.room = d.code; showLobby(); break;
+      NET.myTeam = 0; NET.cfg.gangs = [APP.sel.gang, APP.sel.opp==='random'?Object.keys(GANGS).find(k=>k!==APP.sel.gang):APP.sel.opp]; NET.cfg.diff=APP.sel.diff; NET.cfg.king=true; NET.cfg.rush=false; showLobby(); hostBroadcastLobby(); break;
+    case 'joined': NET.role = 'guest'; NET.players = []; NET.pid = d.pid; NET.room = d.code; showLobby();
+      toHost({k:'style',hero:APP.sel.hero,look:equippedLook(APP.sel.hero)});break;
     case 'error': netStatus(d.msg); netLeave(); break;
     case 'closed': netLeave(); toMenu(); menuPanel('mp'); netStatus('The host left, so the room has closed.'); break;
     case 'peer_join': if (NET.role === 'host') hostPeerJoin(d.pid, d.name); break;
@@ -144,12 +167,13 @@ function renderLobby() {
   $('#lb-code').textContent = NET.room; $('#lb-link').textContent = link;
   for (let t = 0; t < 2; t++) {
     const g = GANGS[c.gangs[t]], box = $('#lb-t' + t);
-    box.style.setProperty('--c', g.css);
-    box.querySelector('h3').textContent = 'Side ' + 'AB'[t] + ': ' + g.name;
+    const size=c.king ? Math.max(3,...[0,1].map(t=>NET.players.filter(p=>p.team===t).length)) : 2;
+    box.style.setProperty('--c', c.king ? (NET.myTeam===t?'#ddff35':'#ff534d') : g.css);
+    box.querySelector('h3').textContent = c.king ? (NET.myTeam===t?'Your crew':'Rival crew') : 'Side ' + 'AB'[t] + ': ' + g.name;
     const ps = NET.players.filter((p) => p.team === t);
     box.querySelector('ul').innerHTML = ps.map((p) => '<li><b>' + escapeHtml(p.name) + '</b> as ' + HEROES[p.hero].name + (p.pid === NET.pid ? ' <em>(you)</em>' : '') + '</li>').join('') +
-      (ps.length < 2 ? '<li class="bot">' + (2 - ps.length) + ' bot' + (ps.length ? '' : 's') + ' will fill in</li>' : '');
-    box.querySelector('button').hidden = NET.myTeam === t;
+      (ps.length < size ? '<li class="bot">' + (size - ps.length) + ' bot' + (size-ps.length===1 ? '' : 's') + ' will fill in</li>' : '');
+    box.querySelector('button').hidden = NET.myTeam === t || c.king && ps.length>=4;
   }
   $('#lb-heroes').innerHTML = HERO_IDS.map((id) => '<button type="button" class="chip' + (id === NET.myHero ? ' on' : '') + '" data-hero="' + id + '">' + HEROES[id].name + '</button>').join('');
   $('#lb-host').hidden = !host;
@@ -158,9 +182,10 @@ function renderLobby() {
       '<button type="button" class="chip' + (c.gangs[t] === g.id ? ' on' : '') + '" data-gang="' + t + ':' + g.id + '"' + (c.gangs[1 - t] === g.id ? ' disabled' : '') + '><i style="background:' + g.css + '"></i>' + g.code + '</button>').join('');
     $('#lb-diff').innerHTML = Object.values(DIFFS).map((d) => '<button type="button" class="chip' + (c.diff === d.id ? ' on' : '') + '" data-diff="' + d.id + '">' + d.name + '</button>').join('');
   }
-  $('#lb-rules').textContent = c.rush ? 'Junction Rush / Hold B for 30 seconds in total' : 'Turf War / Shut down the rival shop';
+  $('#lb-crews').hidden=!!c.king;
+  $('#lb-rules').textContent = c.king ? 'King of the Ends / First to 30 points' : c.rush ? 'Junction Rush / Hold B for 30 seconds in total' : 'Turf War / Shut down the rival shop';
   for (const b of $$('#lb-mode button')) {
-    const on = !!c.rush === (b.dataset.mode==='rush');
+    const on = b.dataset.mode===(c.king ? 'king' : c.rush ? 'rush' : 'war');
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   }
   $('#lb-start').hidden = !host;
@@ -185,9 +210,14 @@ function bindLobby() {
     let pick2 = null;
     if (b.dataset.team !== undefined) pick2 = { team: +b.dataset.team, hero: NET.myHero };
     if (b.dataset.hero) pick2 = { team: NET.myTeam, hero: b.dataset.hero };
-    if (pick2) { if (NET.role === 'host') { hostSetPick(NET.pid, pick2); } else { NET.myTeam = pick2.team; NET.myHero = pick2.hero; toHost({ k: 'pick', ...pick2 }); } return; }
+    if (pick2) { pick2.look=equippedLook(pick2.hero); if (NET.role === 'host') { hostSetPick(NET.pid, pick2); } else { NET.myTeam = pick2.team; NET.myHero = pick2.hero; toHost({ k: 'pick', ...pick2 }); } return; }
     if (b.dataset.gang && NET.role === 'host') { const [t, g] = b.dataset.gang.split(':'); NET.cfg.gangs[+t] = g; hostBroadcastLobby(); return; }
-    if (b.dataset.mode && NET.role === 'host') { NET.cfg.rush = b.dataset.mode === 'rush'; hostBroadcastLobby(); }
+    if (b.dataset.mode && NET.role === 'host') {
+      NET.cfg.king=b.dataset.mode==='king';
+      if(NET.cfg.king){
+        for(const t of [0,1])for(const p of NET.players.filter(v=>v.team===t).slice(4))p.team=1-t;
+      }
+      NET.cfg.rush = b.dataset.mode === 'rush'; hostBroadcastLobby(); }
     if (b.dataset.diff && NET.role === 'host') { NET.cfg.diff = b.dataset.diff; hostBroadcastLobby(); }
   });
   const q = new URLSearchParams(location.search).get('room');
@@ -221,12 +251,14 @@ function hostPeerLeave(pid) {
 }
 function hostSetPick(pid, d) {
   const p = NET.players.find((x) => x.pid === pid); if (!p) return;
-  if (d.team === 0 || d.team === 1) p.team = d.team;
+  if ((d.team === 0 || d.team === 1) && (!NET.cfg.king || NET.players.filter(o=>o.team===d.team).length<4)) p.team = d.team;
+  if(Array.isArray(d.look))p.look=d.look.slice(0,5).map(v=>Number.isSafeInteger(v)?v:0);
   if (Object.hasOwn(HEROES,d.hero)) p.hero = d.hero;
   hostBroadcastLobby();
 }
 function hostOnMsg(from, d) {
   if (!d) return;
+  if(d.k==='style'){hostSetPick(from,{hero:d.hero,look:d.look});return;}
   if (d.k === 'pick') { if (!NET.inMatch) hostSetPick(from, d); return; }
   if (!NET.inMatch) return;
   const u = G.heroes.find((h) => h.pid === from && h.remote); if (!u) return;
@@ -238,14 +270,14 @@ function hostStart() {
   if (NET.role !== 'host') return;
   const c = NET.cfg;
   for (const p of NET.players) p.late = false;
-  startMatch({ rush:c.rush, gangs: c.gangs, diff: c.diff, players: NET.players });
+  startMatch({ king:c.king, rush:c.rush, gangs: c.gangs, diff: c.diff, players: NET.players });
   NET.inMatch = true; NET.ev = [];
-  const roster = G.heroes.map((h) => ({ uid: h.id, hero: h.def.id, team: h.team, name: h.name, pid: h.pid || 0, x: r2(h.x), z: r2(h.z) }));
+  const roster = G.heroes.map((h) => ({ uid: h.id, look:h.look, hero: h.def.id, team: h.team, name: h.name, pid: h.pid || 0, x: r2(h.x), z: r2(h.z) }));
   toAll({ k: 'start', cfg: c, roster, players: NET.players });
   hostBroadcastLobby();
 }
 function hostRemoteBuild(u, d) {
-  if (!Object.hasOwn(TOWER_BY_ID, d.id) || !Number.isFinite(d.x) || !Number.isFinite(d.z) || !u.alive) return;
+  if (G.king || !Object.hasOwn(TOWER_BY_ID, d.id) || !Number.isFinite(d.x) || !Number.isFinite(d.z) || !u.alive) return;
   const td = TOWER_BY_ID[d.id];
   const why = G.money[u.team] < td.cost ? 'Not enough P’s' : towerCount(u.team) >= MAX_TOWERS ? 'Max ' + MAX_TOWERS + ' defences' : hyp(d.x - u.x, d.z - u.z) > 17 ? 'Too far away' : buildBlocker(u.team, d.x, d.z);
   if (why) { viewEv('hint', u.id, why); viewEv('snd', u.id, 'nope'); return; }
@@ -267,10 +299,10 @@ function updateRemote(u, dt) {
     else { const k = 1 / Math.max(dt, 1 / 144); u.vx = dx * k; u.vz = dz * k; }
     u.y = Math.max(u.y, I.y - 0.05); if (I.vy > 0 || I.y > u.y + 0.3) { u.y = I.y; u.vy = I.vy; }
   }
-  const aim = aimAt(u, I.ax, I.ay, I.az), c = I.c || [0, 0, 0, 0, 0], n = u.netCnt || (u.netCnt = c.slice());
+  const aim = aimAt(u, I.ax, I.ay, I.az), c = I.c || [0, 0, 0, 0, 0], n = u.netCnt || [0,0,0,0,0];
   if (c[0] > n[0]) castAbility(u, 'q', aim);
-  if (c[1] > n[1]) castAbility(u, 'e', aim);
-  if (c[2] > n[2]) castAbility(u, 'ult', aim);
+  if (!G.king && c[1] > n[1]) castAbility(u, 'e', aim);
+  if (!G.king && c[2] > n[2]) castAbility(u, 'ult', aim);
   if (c[3] > n[3]) startReload(u);
   if (c[4] > n[4]) { bark(u, pick(u.def.lines.taunt)); u.anim.cheer = 1.2; }
   u.netCnt = c.slice();
@@ -281,7 +313,7 @@ function unitFlags(u) {
     (u.flashT > 0 ? 16 : 0) | (u.dash ? 32 : 0) | (u.burnT > 0 ? 64 : 0);
 }
 function netHostTick(dt) {
-  NET.sendT -= dt; if (NET.sendT > 0) return;
+  NET.sendT -= dt; if (NET.sendT > 0 && !NET.ev.some(e=>e[0]==='v'&&e[1]==='end')) return;
   NET.sendT = Math.max(0, NET.sendT + 1 / 15);
   const H = [], U = [], P = [], Hz = [], V = [];
   for (const u of G.units) {
@@ -290,7 +322,7 @@ function netHostTick(dt) {
       const s = u.stats;
       H.push({ i: u.id, x: r2(u.x), y: r2(u.y), z: r2(u.z), w: r2(u.yaw), p: r2(u.aimPitch || 0), hp: Math.ceil(u.hp), al: u.alive ? 1 : 0, f: unitFlags(u),
         q: r1(Math.max(0, u.cdQ)), e: r1(Math.max(0, u.cdE)), u: Math.floor(u.ult), a: u.ammo, rl: r1(Math.max(0, u.reloadT)), rs: r1(Math.max(0, u.respawnT)),
-        bl: r1(Math.max(0, u.blindT)), sm: r2(speedMul(u)), fo: (u.forceT > 0 || u.dash) ? 1 : 0, s: [s.kills, s.deaths, s.youts, Math.round(s.dmg), s.built, s.caps] });
+        bl: r1(Math.max(0, u.blindT)), sm: r2(speedMul(u)), fo: (u.forceT > 0 || u.dash) ? 1 : 0, s: [s.kills, s.deaths, s.youts, Math.round(s.dmg), s.built, s.caps, r2(s.circle||0)] });
       continue;
     }
     if (!u.alive) continue;
@@ -298,9 +330,9 @@ function netHostTick(dt) {
     U.push([u.id, k, r2(u.x), r2(u.y), r2(u.z), r2(u.yaw), Math.ceil(u.hp), Math.ceil(u.maxHp), u.team, unitFlags(u)]);
   }
   for (const p of G.projs) P.push([p.id, p.kind, r2(p.x), r2(p.y), r2(p.z), r2(p.vx), r2(p.vy), r2(p.vz), p.g || 0, p.color || 0]);
-  for (const h of G.hazards) Hz.push([h.id, r2(h.x), r2(h.z), h.r, h.color, h.alpha, h.mtype || '', r2(h.myaw || 0)]);
+  for (const h of G.hazards) Hz.push([h.id, r2(h.x), r2(h.z), h.r, h.color, h.alpha, h.mtype || '', r2(h.myaw || 0),r2(h.delay||0),r2(h.t)]);
   for (const v of G.vehicles) V.push([v.id, v.vtype || 'bus', r2(v.x), r2(v.z), v.dx, v.dz, v.speed]);
-  toAll({ k: 's', held:G.rush ? G.held.map(r2) : undefined, bt:r1(G.busT), bd:G.busDir, t: r1(G.time), m: G.money.map(Math.floor), n: G.income.map(r1), b: G.bleed.slice(), hq: G.hq.map((h) => Math.ceil(h.hp)), wv: G.wave, o: G.obj,
+  toAll({ k: 's', held:G.rush||G.king ? G.held.slice() : undefined, countdown:G.countdown, chaos:G.chaos, bt:r1(G.busT), bd:G.busDir, t: r1(G.time), m: G.money.map(Math.floor), n: G.income.map(r1), b: G.bleed.slice(), hq: G.hq.map((h) => Math.ceil(h.hp)), wv: G.wave, o: G.obj,
     z: G.zones.map((z) => [z.owner, Math.round(z.prog * 1000) / 1000, z.p0, z.p1, z.delta, z.locked ? 1 : 0]), H, U, P, Hz, V, e: NET.ev });
   NET.ev = [];
 }
@@ -349,19 +381,19 @@ function guestStart(d) {
   const me = d.roster.find((r) => r.pid === NET.pid);
   if (!me) { NET.matchOn = true; renderLobby(); return; } // joined too late for this one
   NET.lastSnapAt=0; NET.inT=0; NET.inMatch = true; NET.myUid = me.uid; NET.cnt = { q: 0, e: 0, f: 0, r: 0, t: 0 };
-  startMatch({ rush:d.cfg.rush, gangs: d.cfg.gangs, diff: d.cfg.diff, guest: true, roster: d.roster, myUid: me.uid });
+  startMatch({ king:d.cfg.king, rush:d.cfg.rush, gangs: d.cfg.gangs, diff: d.cfg.diff, guest: true, roster: d.roster, myUid: me.uid });
 }
 function guestSnap(s) {
   NET.lastSnapAt = performance.now();
   if (s.held) G.held = s.held;
+  G.countdown=s.countdown||0;G.chaos=s.chaos||'';
   G.time = s.t; G.busT = s.bt; G.busDir = s.bd; G.money = s.m; G.income = s.n; G.bleed = s.b; G.wave = s.wv; G.obj = s.o;
   G.hq[0].hp = s.hq[0]; G.hq[1].hp = s.hq[1];
   s.z.forEach((a, i) => {
     const z = G.zones[i], prev = z.owner;
     z.showdown = i === 1 && G.time >= GOLDEN_START;
     z.owner = a[0]; z.prog = a[1]; z.p0 = a[2]; z.p1 = a[3]; z.delta = a[4]; z.locked = !!a[5];
-    if (z.owner !== prev) paintZone(z);
-    paintFill(z);
+    if (!G.king) { if(z.owner!==prev)paintZone(z);paintFill(z); }
   });
   const seen = new Set();
   for (const h of s.H) {
@@ -372,7 +404,7 @@ function guestSnap(s) {
     if(p===G.player && was && h.a < p.ammo) shotImpulse(p);
     p.cdQ = h.q; p.cdE = h.e; p.ult = h.u; p.ammo = h.a; p.reloadT = h.rl; p.respawnT = h.rs; p.blindT = h.bl || 0; p.netSm = h.sm; p.forced = !!h.fo;
     p.stunT = h.f & 2 ? 0.2 : 0; p.buffs.stealthT = h.f & 4 ? 1 : 0;
-    const st = p.stats; [st.kills, st.deaths, st.youts, st.dmg, st.built, st.caps] = h.s;
+    const st = p.stats; [st.kills, st.deaths, st.youts, st.dmg, st.built, st.caps, st.circle] = h.s;
     if (p === G.player) {
       if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; p.vy = 0; hudDead(false); CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = -0.045; }
     } else if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; }
@@ -399,13 +431,13 @@ function guestSnap(s) {
   // floor effects
   const hs = new Set();
   for (const a of s.Hz) {
-    const [id, x, z, r, color, alpha, mtype, myaw] = a; hs.add(id);
+    const [id, x, z, r, color, alpha, mtype, myaw, delay, age] = a; hs.add(id);
     let h = NET.haz.get(id);
     if (!h) {
       const m = new THREE.Mesh(GEO.disc, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, depthWrite: false }));
       m.rotation.x = -Math.PI / 2; m.scale.setScalar(r); m.position.set(x, 0.1, z); G.scene.add(m);
-      h = { disc: m, alpha, t: 0, model: null };
-      if (mtype === 'speaker') h.model = speakerModel(color); else if (mtype === 'urn') h.model = urnModel(); else if (mtype === 'drop') h.model = takeawayDrop();
+      h = { disc: m, alpha, mtype, delay, t: age||0, model: null };
+      if (mtype === 'speaker') h.model = speakerModel(color); else if (mtype === 'urn') h.model = urnModel(); else if (mtype === 'drop'||mtype==='lunch') h.model = takeawayDrop();
       if (h.model) { h.model.position.set(x, 0, z); h.model.rotation.y = myaw; G.scene.add(h.model); }
       NET.haz.set(id, h);
     }
@@ -416,7 +448,7 @@ function guestSnap(s) {
   for (const a of s.V) {
     const [id, type, x, z, dx, dz, speed] = a; vs.add(id);
     let v = NET.veh.get(id);
-    if (!v) { v = { model: type === 'motor' ? motorModel() : busModel() }; v.model.rotation.y = Math.atan2(dx, dz); G.scene.add(v.model); NET.veh.set(id, v); }
+    if (!v) { v = { model: type==='football'||type==='pram'?kingVehicleModel(type):type === 'motor' ? motorModel() : busModel() }; v.model.rotation.y = Math.atan2(dx, dz); G.scene.add(v.model); NET.veh.set(id, v); }
     Object.assign(v, { x, z, dx, dz, speed });
   }
   for (const [id, v] of NET.veh) if (!vs.has(id)) { G.scene.remove(v.model); NET.veh.delete(id); }
@@ -433,6 +465,7 @@ function guestSeparate(u) {
 }
 const DASH_PROP = { mealdeal: bikeModel, shazza: pramModel };
 function guestStep(dt) {
+  if(G.countdown>0){kingReady(dt,true);return;}
   for (let i = G.timers.length - 1; i >= 0; i--) { const t = G.timers[i]; t.t -= dt; if (t.t <= 0) { G.timers.splice(i, 1); t.fn(); } }
   const me = G.player;
   if (!G.over) {
@@ -470,13 +503,13 @@ function guestStep(dt) {
     if (p.spin) { m.rotation.y += p.spin * dt; m.rotation.x += p.spin * 0.5 * dt; } else m.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz);
   }
   for (const h of NET.haz.values()) { h.t += dt; h.disc.material.opacity = h.alpha * (0.8 + 0.2 * Math.sin(h.t * 6)); }
-  for (const v of NET.veh.values()) { v.x += v.dx * v.speed * dt; v.z += v.dz * v.speed * dt; v.model.position.set(v.x, 0, v.z); }
-  updateCamera(dt); updateBuild(); fxUpdate(dt);
+  for (const v of NET.veh.values()) { v.x += v.dx * v.speed * dt; v.z += v.dz * v.speed * dt; v.model.position.set(v.x, 0, v.z); if(G.king)animateKingVehicle(v,dt); }
+  updateCamera(dt); if(!G.king)updateBuild(); fxUpdate(dt);
   W.sun.position.set(me.x - 48, 60, me.z + 30); W.sun.target.position.set(me.x, 0, me.z);
   updateRain(dt, CAM.pos.x, CAM.pos.z);
   AU.lx = CAM.pos.x; AU.lz = CAM.pos.z;
   hudUpdate(dt); drawOverlay(dt);
-  if (APP.frameN % 2 === 0) drawMinimap();
+  if (!G.king && APP.frameN % 2 === 0) drawMinimap();
   NET.inT -= dt;
   if (NET.inT <= 0 && !G.over) {
     NET.inT = 1 / 30;

@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------- match lifecycle
 function clearMatch() {
-  resetPlayerView(); G.busDir = 1;
+  resetArena(); resetImpacts(); resetPlayerView(); G.busDir = 1;
   APP.round = (APP.round || 0) + 1;
   for (const u of G.units) removeUnitMesh(u);
   for (const p of G.projs) G.scene.remove(p.mesh);
@@ -17,7 +17,13 @@ function clearMatch() {
 function startMatch(mp) {
   closeDialog(); document.activeElement?.blur();
   auInit(); musicStart(); clearMatch();
-  G.rush = mp ? !!mp.rush : !!APP.rush;
+  G.king = mp ? !!mp.king : APP.mode==='king';
+  G.rush = !G.king && (mp ? !!mp.rush : APP.mode==='rush');
+  G.slowMoment=0; G.finishBeat=false; G.casual=G.king&&!mp&&APP.set.rivals==='soft';
+  G.countdown=G.king?3:0; G.beat=-1; G.chaos=''; G.chaosEnd=0; G.intro=false;
+  if(G.casual){
+    try { G.intro=!localStorage.getItem('rr-king-complete'); } catch { G.intro=!APP.completedKing; }
+  }
   G.held = [0, 0];
   G.auto = !mp && location.hash === '#auto';
   APP.timeBase = 0; APP.frames = 0; APP.fast = APP.slow = 0;
@@ -27,19 +33,55 @@ function startMatch(mp) {
   let g0, g1;
   if (mp) { g0 = GANGS[mp.gangs[0]]; g1 = GANGS[mp.gangs[1]]; G.diff = DIFFS[mp.diff] || DIFFS.proper; }
   else { g0 = GANGS[s.gang]; const others = Object.keys(GANGS).filter((k) => k !== s.gang); g1 = GANGS[s.opp === 'random' || s.opp === s.gang ? pick(others) : s.opp]; G.diff = DIFFS[s.diff]; }
+  MT=mp?.guest ? mp.roster.find(r=>r.uid===mp.myUid).team : mp ? mp.players.find(p=>p.pid===NET.pid).team : 0;
+  if(G.king) {
+    const teamColour=(g,t)=>{const color=t===MT?0xddff35:0xff534d;return {...g, color, css:hex(color)};};
+    g0=teamColour(g0,0); g1=teamColour(g1,1);
+    if(!mp) G.diff=DIFFS[APP.set.rivals];
+  }
   G.gangs = [g0, g1];
   dressWorld(g0, g1);
   G.zones = W.zones.map((z) => ({ i: z.i, x: z.x, z: z.z, r: z.r, owner: z.i === 0 ? 0 : z.i === 2 ? 1 : -1, prog: z.i === 0 ? 1 : z.i === 2 ? -1 : 0, p0: 0, p1: 0, delta: 0 }));
+  if(G.king) G.zones[1].r=11;
   G.zones.forEach(paintZone);
   G.obj = [teamObjective(0), teamObjective(1)];
   G.money = [260, 260]; G.income = [0, 0]; G.bleed = [0, 0]; G.bleedLead = 0; G.lastOrders = false; G.time = 0; G.wave = 0; G.waveT = 3; G.busT = 48; G.busWarned = false; G.cmdT = 20; G.hqWarnT = [-99, -99];
   G.over = false; G.paused = false; G.shake = 0;
+  if(G.king){
+    G.obj=[1,1];planKing();
+    G.hq=[0,1].map(team=>({team,kind:'hq',alive:false,hp:1,maxHp:1}));
+  }
   if (mp && mp.guest) {
     // a guest draws the host's match: shops are just numbers, fighters are puppets
-    G.hq = [0, 1].map((t) => ({ kind: 'hq', team: t, hp: 6000, maxHp: 6000, alive: true }));
-    for (const r of mp.roster) { const p = makeProxy('hero', r.uid, r.team, r.x, 0, r.z, { hero: r.hero, name: r.name }); p.yaw = p.tyaw = r.team === 0 ? Math.PI : 0; G.heroes.push(p); }
+    if(!G.king) G.hq = [0, 1].map((t) => ({ kind: 'hq', team: t, hp: 6000, maxHp: 6000, alive: true }));
+    for (const r of mp.roster) { const p = makeProxy('hero', r.uid, r.team, r.x, 0, r.z, { hero: r.hero, name: r.name }); p.yaw = p.tyaw = r.team === 0 ? Math.PI : 0; p.look=r.look; G.heroes.push(p); }
     G.units = Array.from(NET.proxies.values());
     G.player = NET.proxies.get(mp.myUid); MT = G.player.team;
+  } else if (G.king) {
+    const people=mp ? mp.players : [{team:0,hero:s.hero,name:HEROES[s.hero].name}];
+    const sideSize=Math.max(3, ...[0,1].map(t=>people.filter(p=>p.team===t).length));
+    const used=new Set(people.map(p=>p.hero));
+    G.botTeam=[!people.some(p=>p.team===0),!people.some(p=>p.team===1)];
+    for(let team=0; team<2; team++){
+      const line=people.filter(p=>p.team===team);
+      const preferred=[...G.gangs[team].heroes,...HERO_IDS.filter(id=>HEROES[id].gang!==G.gangs[1-team].id),...HERO_IDS];
+      while(line.length < sideSize) {
+        const hero=preferred.find(id=>!used.has(id)) || pick(HERO_IDS.filter(id=>!line.some(p=>p.hero===id)));
+        used.add(hero);line.push({hero,bot:true});
+      }
+      const slots=sideSize===3 ? [0,-3,3] : [-1,1,-3,3];
+      line.forEach((p,i)=>{
+        const mine=!p.bot && (!mp||p.pid===NET.pid);
+        const u=spawnHero(p.hero,team,mine,!mine&&!p.bot?p:null);
+        // One opponent rotates wide to cover the flank in relaxed solo.
+        u.ai.wide=G.casual && team===1 && i===2;
+        if(G.casual && mine)u.dmgBase=G.intro?1.28:1.12;
+        u.x=slots[i]*sideOf(team);u.mesh.position.x=u.x;
+        u.cdQ=p.bot ? 5+i : 0;u.cdE=0;u.ult=0;u.bounty=0;
+        if (!p.bot) {u.name=p.name;u.pid=p.pid||0;u.look=p.look;}
+        if(mine) G.player=u;
+      });
+    }
   } else if (mp) {
     G.botTeam = [0, 1].map((t) => !mp.players.some((p) => p.team === t));
     spawnHQ(0); spawnHQ(1);
@@ -47,7 +89,7 @@ function startMatch(mp) {
     for (const p of mp.players) {
       const u = p.pid === NET.pid ? spawnHero(p.hero, p.team, true) : spawnHero(p.hero, p.team, false, { pid: p.pid, name: p.name });
       if (p.pid === NET.pid) { G.player = u; u.name = p.name; }
-      used.add(p.hero);
+      u.look=p.look; used.add(p.hero);
     }
     for (let t = 0; t < 2; t++) {
       let n = G.heroes.filter((h) => h.team === t).length;
@@ -62,6 +104,12 @@ function startMatch(mp) {
     spawnHero(g0.heroes.find((h) => h !== s.hero), 0, false);
     for (const h of g1.heroes) spawnHero(h, 1, false);
   }
+  for (const h of G.heroes){
+    h.stats.circle=0;
+    if (h===G.player && !mp?.guest) h.look=equippedLook(h.def.id);
+    dressFighter(h,h.look);
+  }
+  setupArena();
   if (G.rush) {
     G.busT = 19;
     for (const h of G.heroes) { h.ult = 60; h.cdQ = h.cdE = 0; }
@@ -72,6 +120,7 @@ function startMatch(mp) {
   G.running = true; APP.state = 'game'; APP.last = performance.now();
   if (!G.auto) requestLock();
   const mine = gangOf(MT), theirs = gangOf(1 - MT);
+  if(G.king){ say('Get in the circle. Thirty points wins.'); return; }
   if (G.rush) {
     hudBanner('Junction Rush', 'Hold B for 30 seconds in total. Most time wins at the buzzer.', mine.css, 3.6);
     after(7, () => hudHint('Take their flag down to stop their clock. Keep going to start yours.', 4.5));
@@ -86,6 +135,14 @@ function startMatch(mp) {
 function endMatch(winner) {
   if (G.over) return;
   const won = winner === MT;
+  const best = roundMVP();
+  if(G.king && !NET.role && !G.auto){
+    APP.completedKing=true;
+    try { localStorage.setItem('rr-king-complete','1'); } catch {}
+  }
+  G.winner=winner;
+  for (const u of G.heroes) if(u.alive&&u.team===winner)u.anim.cheer=2.4;
+  const reward=G.auto?'':lockerAward(won,best===G.player);
   G.over = true; G.won = won; IN.fire = IN.alt = false; NET.fire = false;
   sfx(won ? 'win' : 'dead'); say(won ? 'You run these ends.' : 'You have been moved out.');
   const round = APP.round;
@@ -102,6 +159,13 @@ function endMatch(winner) {
     $('#end-stats').innerHTML = [['Time on road', m + ':' + (s < 10 ? '0' : '') + s], ['KOs', st.kills], ['Deaths', st.deaths], ['Youts', st.youts],
       ['Damage', Math.round(st.dmg).toLocaleString('en-GB')], ['Blocks taken', st.caps], ['Defences', st.built], ['Wave', G.wave]]
       .map((r) => '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>').join('');
+    $('#mvp').textContent='MVP  /  '+(best===G.player?'You':best.name);
+    $('#award').textContent=reward;
+    if(G.king){
+      $('#end-title').textContent=won?'King of the Ends':'Dethroned';
+      $('#end-sub').textContent='Your crew  '+Math.floor(G.held[MT])+'  –  '+Math.floor(G.held[1-MT])+'  Rivals';
+      $('#end-stats').innerHTML=[['Time in circle',Math.floor(st.circle||0)+'s'],['Knockouts',st.kills],['Knocked out',st.deaths],['Match time',m+':'+String(s).padStart(2,'0')]].map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('');
+    }
     $('#again').textContent = NET.role ? 'Back to the lobby' : 'Run it back';
     $('#change').textContent = NET.role ? 'Leave the room' : 'Change fighter';
     show('#hud', false); show('#end', true);
@@ -110,6 +174,7 @@ function endMatch(winner) {
 
 // ---------------------------------------------------------------- frame loop
 function stepGame(dt) {
+  if(G.countdown>0) {kingReady(dt,false);return;}
   for (let i = G.timers.length - 1; i >= 0; i--) { const t = G.timers[i]; t.t -= dt; if (t.t <= 0) { G.timers.splice(i, 1); t.fn(); } }
   if (!G.over) {
     G.time += dt;
@@ -128,7 +193,8 @@ function stepGame(dt) {
     }
     for (let i = 0; i < us.length; i++) { const u = us[i]; if (u.alive && !u.isStatic) moveUnit(u, dt); }
     separateUnits();
-    updateProjs(dt); updateHazards(dt); updateVehicles(dt); updateZones(dt); updateMatch(dt);
+    updateProjs(dt); updateHazards(dt); updateVehicles(dt);
+    if(G.king)updateKing(dt);else{updateZones(dt);updateMatch(dt);}
     let dead = false;
     for (let i = 0; i < us.length; i++) {
       const u = us[i];
@@ -139,13 +205,14 @@ function stepGame(dt) {
     }
     if (dead) G.units = us.filter((u) => u.alive || u.kind === 'hero' || u.kind === 'hq');
   }
-  updateCamera(dt); updateBuild(); fxUpdate(dt);
+  if(G.over)for(const h of G.heroes)if(h.alive)animHumanoid(h,dt);
+  updateCamera(dt); if(!G.king)updateBuild(); fxUpdate(dt);
   const p = G.player;
   W.sun.position.set(p.x - 48, 60, p.z + 30); W.sun.target.position.set(p.x, 0, p.z);
   updateRain(dt, CAM.pos.x, CAM.pos.z);
   AU.lx = CAM.pos.x; AU.lz = CAM.pos.z;
   hudUpdate(dt); drawOverlay(dt);
-  if (APP.frameN % 2 === 0) drawMinimap();
+  if (!G.king && APP.frameN % 2 === 0) drawMinimap();
   if (netLive()) netHostTick(dt);
 }
 // Change only the 3D buffer, keeping the interface at native CSS resolution.
@@ -167,14 +234,19 @@ function samplePerformance(now) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = clamp((now - APP.last) / 1000, .001, .075); APP.last = now;
+  let dt = clamp((now - APP.last) / 1000, .001, .075); APP.last = now;
   if (APP.state !== 'game' || (G.paused && !NET.inMatch) || !$('#end').hidden) {
     APP.timeBase = 0;
     return;
   }
   APP.frameN++;
+  if(G.slowMoment>0&&!NET.inMatch&&!G.over){
+    G.slowMoment-=dt;
+    dt*=.36;
+  }
   if (NET.role === 'guest' && NET.inMatch) guestStep(dt);
   else stepGame(dt);
+  if(G.king)kingVisuals(dt);
   G.renderer.render(G.scene, G.camera);
   samplePerformance(now);
 }

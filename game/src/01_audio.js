@@ -174,13 +174,15 @@ function say(text) {
   if (!AU.voice || AU.muted) return;
   try {
     const ss = window.speechSynthesis; if (!ss) return;
-    const now = performance.now(); if (now - AU.lastSay < 5000) return; AU.lastSay = now;
+    const now = performance.now(); if (AU.lastSay && now - AU.lastSay < 4200) return;
     const u = new SpeechSynthesisUtterance(text);
     const vs = ss.getVoices();
-    const v = vs.find((x) => /en[-_]GB/i.test(x.lang) && /male|daniel|george|arthur/i.test(x.name)) || vs.find((x) => /en[-_]GB/i.test(x.lang));
+    const british = vs.filter(x=>/^en[-_]GB/i.test(x.lang));
+    const v = british.find(x=>x.localService && /daniel|george|arthur|ryan/i.test(x.name)) ||
+      british.find(x=>x.localService) || british[0];
     if (!v) return; // only a British voice will do
-    u.voice = v;
-    u.lang = 'en-GB'; u.rate = 1.02; u.pitch = 0.9; u.volume = APP.set.master;
+    AU.lastSay = now; u.voice = v;
+    u.lang = 'en-GB'; u.rate = G.king ? 1.11 : 1.02; u.pitch = 0.95; u.volume = APP.set.master;
     ss.cancel(); ss.speak(u);
   } catch (e) { /* no voice, no problem */ }
 }

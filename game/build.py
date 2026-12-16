@@ -20,7 +20,7 @@ const THREE = window.THREE;
 if (window.THREE) RR_MAIN();
 else document.getElementById("boot").textContent = "Missing 3D engine. Check the assets folder and reload.";
 """
-css = "\n".join(read(root/p) for p in ["fonts.css", "menu.css", "hud.css"])
+css = "\n".join(read(root/p) for p in ["fonts.css", "menu.css", "hud.css", "locker.css"])
 tpl = read(root/'template.html')
 assert "/*__GAME__*/" in tpl and "/*__CSS__*/" in tpl
 page = tpl.replace("/*__CSS__*/", css).replace("/*__GAME__*/",js)

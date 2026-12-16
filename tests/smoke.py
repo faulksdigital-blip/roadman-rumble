@@ -67,7 +67,12 @@ def solo(page):
     page.click("#solo")
     page.click('#heroes [data-h="pullup"]')
     page.click("#go")
-    page.wait_for_function("__rr.G.time > .2 && !__rr.G.auto && __rr.G.player.def.id === 'pullup'")
+    page.wait_for_function("""() => {
+        const {G} = __rr;
+        return G.king && !G.auto && G.countdown <= 0 && G.time > .2
+            && G.heroes.length === 6 && G.player.def.id === 'pullup';
+    }""")
+    page.wait_for_selector("#k-score")
     page.keyboard.press("p")
     page.wait_for_selector("#pause")
     paused_at = page.evaluate("__rr.G.time")
@@ -79,7 +84,7 @@ def solo(page):
     page.keyboard.press("p")
     page.click("#quit")
     page.wait_for_selector("#home")
-    print("Solo selection, pause, resume and menu passed", flush=True)
+    print("King solo selection, countdown, pause, resume and menu passed", flush=True)
 
 
 def private_room(browser, host, errors):
@@ -87,51 +92,86 @@ def private_room(browser, host, errors):
     host.fill("#mp-name", "Boss")
     host.click("#mp-create")
     host.wait_for_selector("#lobby")
+    expect(host.locator('#lb-mode [data-mode="king"]')).to_have_attribute("aria-pressed", "true")
     code = host.inner_text("#lb-code")
     guest = open_game(browser, host.inner_text("#lb-link"), "guest", errors)
     expect(guest.locator("#mp-code")).to_have_value(code)
     guest.fill("#mp-name", "Dave")
     guest.click("#mp-join")
     guest.wait_for_selector("#lb-t1 li b")
+    expect(guest.locator("#lb-t1 h3")).to_have_text("Your crew")
+    expect(guest.locator("#lb-rules")).to_contain_text("King of the Ends")
     guest.click('#lb-heroes [data-hero="doris"]')
     expect(host.locator("#lb-t1")).to_contain_text("Dave as Nanna Doris", timeout=TIMEOUT)
 
-    def start():
+    def start(king):
         host.click("#lb-start")
         for page in (host, guest):
             page.wait_for_selector("#hud")
-            page.wait_for_function("__rr.NET.inMatch && !__rr.G.over && __rr.G.time > .2 && __rr.G.time < 60")
+            page.wait_for_function("""king => {
+                const {G, NET} = __rr;
+                return NET.inMatch && !G.over && G.king === king && !G.rush
+                    && G.countdown <= 0 && G.time > .2 && G.time < 60;
+            }""", arg=king)
+        guest.wait_for_function("__rr.G.player.team === 1 && __rr.G.player.def.id === 'doris'")
+        z = guest.evaluate("__rr.G.player.z")
+        guest.keyboard.down("w")
+        try:
+            guest.wait_for_function("z => __rr.G.player.z > z + 1", arg=z)
+            host.wait_for_function("z => __rr.G.heroes.some(h => h.remote && h.z > z + 1)", arg=z)
+        finally:
+            guest.keyboard.up("w")
 
-    start()
-    z = guest.evaluate("__rr.G.player.z")
-    guest.keyboard.down("w")
-    try:
-        host.wait_for_function("z => __rr.G.heroes.some(h => h.remote && h.z > z + 1)", arg=z)
-    finally:
-        guest.keyboard.up("w")
-    print("Invite link, lobby, match start and guest movement passed", flush=True)
+    def results():
+        for page in (host, guest):
+            page.wait_for_selector("#end")
+        if {page.evaluate("__rr.G.won") for page in (host, guest)} != {True, False}:
+            raise AssertionError("Expected a winner and a loser on opposite sides")
 
-    # Skip elapsed time only. The game decides the result and sends it to the guest.
+    start(king=True)
+    for page in (host, guest):
+        assert page.evaluate("""[0,1].every(t => __rr.G.heroes.filter(h => h.team === t).length === 3)""")
+
+    # Stage a numerical advantage using the host's fighters. Let live ticks
+    # resolve occupancy and scoring and send both to the other browser.
+    host.evaluate("""() => {
+        const {G} = __rr;
+        G.heroes.forEach((h,i) => {
+            if (h.remote) return;
+            h.x = (i % 3 - 1) * 3;
+            h.z = h.team === 0 ? 2 : -24;
+        });
+        G.held = [14, 3];
+    }""")
+    guest.wait_for_function("""() => {
+        const {G} = __rr, z = G.zones[1];
+        return z.p0 > z.p1 && z.owner === 0 && G.held[0] > 14 && G.held[1] >= 3;
+    }""")
+    # The same leading crew must appear as "them" on the guest's HUD.
+    guest.wait_for_function("""() => +document.querySelector('#k-them b').textContent >= 14
+        && +document.querySelector('#k-us b').textContent < 14""")
+    host.evaluate("__rr.G.time = 90.1")
+    results()
+    assert host.evaluate("__rr.G.won") and not guest.evaluate("__rr.G.won")
+    print("King 3v3, guest movement, circle minority, score replication and result passed", flush=True)
+
+    guest.click("#again")
+    host.click("#again")
+    host.click('#lb-mode [data-mode="war"]')
+    expect(guest.locator("#lb-rules")).to_contain_text("Turf War", timeout=TIMEOUT)
+    start(king=False)
+    # Advance the clock. The simulation decides the result in overtime.
     host.evaluate("__rr.G.time = 360.1")
     guest.wait_for_function("__rr.G.time >= 360")
     host.evaluate("__rr.G.time = 420.1")
-    for page in (host, guest):
-        page.wait_for_selector("#end")
-    if {page.evaluate("__rr.G.won") for page in (host, guest)} != {True, False}:
-        raise AssertionError("Expected a winner and a loser on opposite sides")
+    results()
     guest.click("#again")
     host.click("#again")
-    host.click('#lb-mode [data-mode="rush"]')
-    expect(guest.locator("#lb-rules")).to_contain_text("Junction Rush", timeout=TIMEOUT)
-    start()
-    for page in (host, guest):
-        assert page.evaluate("__rr.G.rush && __rr.G.obj.every(i => i === 1)")
-    host.evaluate("__rr.G.held[1]=14.2")
-    guest.wait_for_function("__rr.G.held[1] >= 14.1")
+    guest.wait_for_selector("#lobby")
     host.close()
     guest.wait_for_selector("#mp")
     expect(guest.locator("#mp-status")).to_contain_text("room has closed")
-    print("Overtime, synced result, rematch and host disconnect passed", flush=True)
+    print("Turf War rematch, guest movement, overtime, result and host disconnect passed", flush=True)
 
 
 def main():

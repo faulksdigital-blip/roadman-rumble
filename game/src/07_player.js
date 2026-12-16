@@ -48,7 +48,8 @@ function bindInput() {
       const music = $('#set-music'); if (music) music.checked = AU.musicOn;
       hudHint(AU.musicOn ? 'Tunes on' : 'Tunes off'); return;
     }
-    if (!u.alive) return;
+    if (!u.alive || (G.king && G.countdown > 0)) return;
+    if (G.king && !['Space','KeyC','KeyQ','KeyT'].includes(e.code)) return;
     switch (e.code) {
       case 'Space': IN.jumpBuffer = 0.14; break;
       case 'KeyC': CAM.shoulder *= -1; break;
@@ -67,14 +68,16 @@ function bindInput() {
     if (e.target.closest && e.target.closest('button, a, .panel')) return;
     auInit();
     if (!IN.locked) { requestLock(); if (!IN.fallback) return; } // keep asking for the mouse; if it is refused, play on without it
+    if (G.king && G.countdown > 0) return;
     if (e.button === 0) { if (IN.build) placeBuild(); else { IN.fire = true; IN.tap = 0.085; } }
     else if (e.button === 2) { if (IN.build) setBuild(null); else IN.alt = true; }
   });
   window.addEventListener('mouseup', (e) => { if (e.button === 0) IN.fire = false; if (e.button === 2) IN.alt = false; });
   document.addEventListener('mousemove', (e) => {
     IN.mx = e.clientX / Math.max(1, innerWidth);
-    if (!G.running || G.paused || G.over || !(IN.locked || IN.fallback)) return;
-    const s = 0.0023 * CAM.sens * (1 - CAM.zoomK * 0.5);
+    if (!G.running || G.paused || G.over || !(IN.locked || IN.fallback) || (G.king && G.countdown > 0)) return;
+    const friction = G.king && IN.fire && CAM.aimUnit && Math.abs(e.movementX) < 18 ? .87 : 1;
+    const s = 0.0023 * CAM.sens * (1 - CAM.zoomK * 0.5) * friction;
     CAM.yaw -= (e.movementX || 0) * s; CAM.pitch = clamp(CAM.pitch - (e.movementY || 0) * s, -1.15, 1.05);
   });
   document.addEventListener('contextmenu', (e) => { if (G.running) e.preventDefault(); });
@@ -111,12 +114,18 @@ function bindInput() {
 }
 function playerCast(slot) {
   const u = G.player;
+  if (G.king && (G.countdown > 0 || slot !== 'q')) return false;
+  if (G.king && (CAM.tracked !== u || CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch)) {
+    u.yaw = CAM.yaw;
+    updateCamera(0);
+  }
   if (NET.role !== 'guest') return castAbility(u, slot, CAM.aim);
   const ready = slot === 'q' ? u.cdQ <= 0 : slot === 'e' ? u.cdE <= 0 : u.ult >= 100;
   if (ready && u.stunT <= 0) NET.cnt[slot === 'ult' ? 'f' : slot]++;
   return ready;
 }
 function setBuild(id) {
+  if (G.king && id) return;
   IN.build = id; IN.tap = 0; IN.fire = IN.alt = false; IN.bOk = false;
   const g = IN.ghost, gd = g.userData;
   if (gd.preview) gd.preview.visible = false;
@@ -155,6 +164,7 @@ function placeBuild() {
 
 function updatePlayer(dt) {
   const u = G.player, K = IN.keys, guest = NET.role === 'guest';
+  if (G.king && G.countdown > 0) return;
   if (CAM.tracked !== u) {
     CAM.tracked = u; CAM.zoomK = CAM.recoil = CAM.sprintK = CAM.bob = CAM.landing = CAM.lean = 0;
     CAM.side = CAM.shoulder; G.hurtAt = -10; IN.tauntT = 0;
@@ -186,7 +196,9 @@ function updatePlayer(dt) {
   const sprint = !!((K.ShiftLeft || K.ShiftRight) && f > 0 && !firing && !IN.alt && CAM.zoomK < 0.3 && m > 0);
   const sp = u.speed * (guest ? u.netSm : speedMul(u)) * (sprint ? 1.42 : 1) * (1 - CAM.zoomK * 0.35);
   if (m > 0) { mx = mx / m * sp; mz = mz / m * sp; }
-  const acc = 1 - Math.exp(-dt * (u.onGround ? (m ? 19 : 26) : 5));
+  const ice = G.king && G.chaos === 'ice' && u.onGround;
+  const grip = ice ? (m ? 3.1 : 1.65) : u.onGround ? (m ? 19 : 26) : 5;
+  const acc = 1 - Math.exp(-dt * grip);
   u.vx = lerp(u.vx, mx, acc); u.vz = lerp(u.vz, mz, acc);
   IN.grace = u.onGround ? 0.085 : Math.max(0, (IN.grace || 0) - dt);
   if (IN.jumpBuffer > 0 && IN.grace > 0) {
@@ -210,6 +222,36 @@ function updatePlayer(dt) {
 function shotImpulse(u) {
   const kick = { eel: 0.021, cd: 0.006, wing: 0.004, hoop: 0.008, rocket: 0.015, slipper: 0.012 }[u.def.weapon.kind] || 0.005;
   CAM.recoil = Math.min(0.032, CAM.recoil + kick * (1 - 0.45 * CAM.zoomK));
+}
+
+// Forgive small misses without steering the view. Project the rival's body
+// onto the sightline, then favour the closest visible silhouette to the dot.
+function kingAimAssist(u, prev, dx, dy, dz, wall) {
+  const eye = CAM.pos, muzzle = muzzleOf(u), w = KING_THROWS[u.def.id];
+  const margin = (G.intro ? .157 : G.casual ? .122 : .079) * (1 - .48 * CAM.zoomK);
+  let best = null, score = 1;
+  for (const e of G.heroes) {
+    if (e.team === u.team || !e.alive || !e.mesh.visible) continue;
+    const x = e.x - eye.x, y = e.y + e.h*.59 - eye.y, z = e.z - eye.z;
+    const along = x*dx + y*dy + z*dz;
+    if (along < CAM.cur + .38 || along > wall + e.r || along > CAM.cur + w.range) continue;
+    if (e.buffs.stealthT > 0 && along > CAM.cur + 6) continue;
+    const side = Math.max(0, hyp(x - along*dx,z - along*dz) - e.r);
+    const up = Math.max(0, Math.abs(y - along*dy) - e.h*.43);
+    // Mild hysteresis avoids flickering between overlapping fighters.
+    const miss = hyp(side,up) / Math.min(G.casual?3:2.35, margin * along + .18);
+    const cost = miss * (prev === e ? .81 : 1) + along * .001;
+    if (cost >= score || !losClear(muzzle[0],muzzle[1],muzzle[2],e.x,e.y + e.h*.59,e.z)) continue;
+    best = e; score = cost;
+  }
+  if (!best) return false;
+  const t = Math.min(.4, hyp(best.x-u.x,best.z-u.z) / w.speed) * .67;
+  // On a guest the interpolated opponent has no simulated velocity.
+  const vx = NET.role === 'guest' ? clamp((best.tx - best.x)*12,-8,8) : best.vx;
+  const vz = NET.role === 'guest' ? clamp((best.tz - best.z)*12,-8,8) : best.vz;
+  CAM.aimUnit = best;
+  CAM.aim = aimAt(u, best.x + vx*t, best.y + best.h*.59, best.z + vz*t);
+  return true;
 }
 
 function updateCamera(dt) {
@@ -259,7 +301,9 @@ function updateCamera(dt) {
   cam.updateMatrixWorld(); // world markers are projected before renderer.render()
   CAM.pos.set(cx, cy, cz); CAM.dir.set(dx, dy, dz);
   const start = d + 0.12, ox = cx + dx * start, oy = cy + dy * start, oz = cz + dz * start;
-  let t = rayWorld(ox, oy, oz, dx, dy, dz, 150); CAM.aimUnit = null;
+  let t = rayWorld(ox, oy, oz, dx, dy, dz, 150);
+  if (G.king && u.alive && kingAimAssist(u, CAM.aimUnit, dx, dy, dz, t + start)) return;
+  CAM.aimUnit = null;
   for (const e of G.units) {
     if (!e.alive || e.team === u.team || e.kind === 'hq') continue;
     if (e.buffs && e.buffs.stealthT > 0 && hyp(e.x-u.x, e.z-u.z) > 7) continue;

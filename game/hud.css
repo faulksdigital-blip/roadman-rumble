@@ -176,3 +176,115 @@
   #hud #banner{max-width:48vw;padding:.2em .5em}
   #hud #hint,#hud #r-capture{max-width:90vw}
 }
+
+/* King of the Ends. Shared vitals, reticle and knockout notices, one scoreboard. */
+#hud:not(.k-active) :is(#k-play,#k-face),
+#hud.k-active :is(#top,#r-time,#minimap,#buildwrap,#abil,#r-capture,#vcode),
+#hud.k-start :is(#cross,#banner,#feed,#hit){display:none}
+#hud.k-active{
+  --edge:clamp(11px,min(2.8vw,3.2vh),54px);
+  font-size:clamp(11px,min(1.2vw,1.96vh),31px);
+  background:linear-gradient(#04101cc2,transparent 19%,transparent 77%,#0409108c);
+}
+#k-score,#k-order,#k-teach,#k-count,#k-ko,#k-reload{
+  position:absolute;left:50%;translate:-50% 0;white-space:nowrap
+}
+#k-score{
+  top:var(--edge);display:flex;align-items:center;gap:.16em;text-shadow:none;
+  filter:drop-shadow(0 .22em .46em #0007)
+}
+#k-score .k-side{
+  --t:var(--mine);position:relative;display:flex;justify-content:space-between;align-items:center;
+  height:3.56em;width:8.8em;padding:0 .84em 0 1.1em;overflow:hidden;
+  background:linear-gradient(110deg,#0c131df0,#101b23f5);color:var(--t);transform:skewX(-9deg)
+}
+#k-score #k-them{--t:var(--theirs);flex-direction:row-reverse;padding:0 1.1em 0 .84em}
+#k-score .winning{background:var(--t);color:#091015}
+#k-score .k-side::after{
+  content:'';position:absolute;inset:0 0 auto 0;height:.24em;
+  background:repeating-linear-gradient(120deg,currentColor 0 .31em,transparent .31em .48em);opacity:.35
+}
+#k-score .k-side span{font:800 1.17em/1 var(--body);letter-spacing:.09em}
+#k-score .k-side b{font:400 2.52em/1 var(--display);letter-spacing:.015em}
+#k-score .k-side i{position:absolute;bottom:0;left:0;width:100%;height:.24em;background:currentColor;transform-origin:left}
+#k-score #k-us i{transform-origin:right}
+#k-clock{
+  background:var(--paper);color:#10171b;transform:skewX(-9deg);width:6.46em;height:4.14em;
+  display:grid;justify-items:center;align-content:center;gap:.26em
+}
+#k-clock b{font:400 1.83em/1.1 var(--display);letter-spacing:.04em}
+#k-clock span{font:800 .85em/1 var(--body);letter-spacing:.084em}
+#hud.k-double #k-clock{background:#ffce50}
+#k-order{
+  --c:#fff;top:calc(var(--edge) + 4.7em);display:flex;align-items:center;gap:.7em;padding:.29em 1.35em .37em;
+  background:linear-gradient(90deg,transparent,#09101ade 15% 85%,transparent);color:var(--c)
+}
+#k-order b{font:400 1.4em/1.2 var(--display);letter-spacing:.036em;transform:skewX(-6deg)}
+#k-order span{font:800 1.08em/1 var(--body);letter-spacing:.04em;color:var(--paper)}
+#k-order i{width:1em;height:1em;background:var(--mine);clip-path:polygon(50% 0,100% 100%,50% 77%,0 100%)}
+#k-count{
+  top:40%;display:grid;justify-items:center;gap:.68em;translate:-50% -50%;
+  filter:drop-shadow(0 .35em .65em #0009)
+}
+#k-count b,#k-ko{font:400 7em/.95 var(--display);color:var(--mine);transform:skewX(-9deg);text-shadow:.045em .045em 0 #0b121b}
+#k-count span{
+  font:400 1.55em/1.12 var(--display);letter-spacing:.04em;transform:skewX(-7deg);
+  padding:.28em 1em;background:#0a1118f5;white-space:normal;text-align:center;width:max-content;max-width:88vw
+}
+#k-teach{
+  bottom:calc(var(--edge) + 1.06em);display:flex;gap:1.1em;align-items:center;
+  padding:.72em 1.35em .8em;background:linear-gradient(90deg,transparent,#060e17d9 10% 90%,transparent)
+}
+#k-teach div{display:flex;gap:.15em;align-items:center}
+#k-teach span{margin-left:.34em;font-weight:700;letter-spacing:.045em}
+#hud #k-teach kbd{font-size:1em}
+#hud #k-teach svg{width:1.6em;height:1.6em}
+#hud.k-active #vitals{left:calc(var(--edge) + 6.2em);width:13.6em}
+#hud.k-active #hpt b{font-size:2.2em}
+#hud.k-active #hpt small{font-size:1.18em}
+#hud.k-active #hpt::before{width:1.11em;height:1.11em;display:block}
+#hud.k-active .hp{padding-bottom:.78em}
+#hud.k-active #vname{font-weight:800;font-size:1.07em;letter-spacing:.09em}
+#hud.k-active #k-face{
+  position:absolute;bottom:0;left:-5.77em;transform:skewX(-7deg);height:5em;width:4.84em;
+  border:2px solid var(--mine);overflow:hidden;background:#131d24;box-shadow:0 .14em .3em #0006
+}
+#hud.k-active #k-face .face{transform:skewX(7deg) scale(1.18)}
+#hud.r-low #k-face{border-color:var(--theirs)}
+#k-power{
+  position:absolute;right:var(--edge);bottom:var(--edge);display:flex;gap:.92em;align-items:center;
+  padding:.82em 1.12em .88em 1em;text-align:right;background:#09121aea;transform:skewX(-7deg);
+  box-shadow:0 .24em .5em #0005,inset 0 0 0 1px #ffffff57
+}
+#k-power i{position:absolute;bottom:0;left:0;width:100%;height:.26em;transform-origin:left;background:var(--mine)}
+#k-power div{display:grid;gap:.3em;flex:1}
+#k-power b{font:400 1.32em/1.14 var(--display);letter-spacing:.035em}
+#k-power span{letter-spacing:.13em;font-weight:800;font-size:.94em;color:var(--r-dim)}
+#hud #k-power kbd{font:400 1.65em/1 var(--display);transform:skewX(7deg);opacity:.62}
+#hud #k-power svg{width:2.18em;height:2.18em;transform:skewX(7deg)}
+#hud #k-power.ready{color:var(--mine)}
+#hud #k-power.ready kbd{opacity:1;background:var(--mine);box-shadow:0 .11em 0 #b0b635}
+#hud #k-power.nudge{background:var(--mine);color:#071016;text-shadow:none}
+#hud #k-power.nudge span{color:inherit}
+#hud #k-power.nudge kbd{background:#0d1620;color:var(--paper);box-shadow:0 .11em 0 #657023}
+#hud #k-ko{top:58%;font-size:2.24em;letter-spacing:.04em}
+#hud #k-reload{top:55%;font-weight:800;letter-spacing:.07em;text-shadow:0 .1em .2em #000}
+#hud.k-active #feed{top:var(--edge);max-width:25vw}
+#hud.k-active #banner{top:calc(var(--edge) + 4.6em);max-width:70vw}
+#hud.k-active #hint{bottom:calc(var(--edge) + 6.5em)}
+#hud.k-active.r-dead #k-power{opacity:.54}
+@media (max-width:880px){
+  #hud.k-active #vitals{width:10em}
+  #hud.k-active #r-state{position:absolute;left:0;top:-3.65em}
+  #hud.k-active #k-teach{bottom:calc(var(--edge) + 5.5em)}
+  #hud.k-active #feed{max-width:21vw}
+}
+@media (max-width:620px),(max-height:460px){
+  #hud.k-active{font-size:10px}
+  #hud.k-active #feed,#hud.k-active #k-power em,#hud.k-active #k-face{display:none}
+  #hud.k-active #vitals{left:var(--edge);width:11em}
+  #hud.k-active #k-teach{bottom:calc(var(--edge) + 5.4em)}
+  #k-count{top:43%}
+  #k-count b{font-size:4.8em}
+  #k-count span{font-size:1.28em}
+}

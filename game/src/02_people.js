@@ -206,7 +206,7 @@ function rrDress(s, distant = false) {
   // Continuous sleeves & joggers. Skin weights feather around elbows & knees.
   for (let i=0;i<2;i++) {
     const side=i===0?-1:1, arm=side*ax, leg=side*hip, b=4+i*5;
-    const sleeve = s.phones ? 0xe9571f : s.sleeve || s.top, a = bulk ? .112 : s.hoops ? .082 : .089;
+    const sleeve = s.sleeve || (s.phones ? 0xe9571f : s.top), a = bulk ? .112 : s.hoops ? .082 : .089;
     attach(b, b+1, 1.163);
     const armRows=[[.862,.54,.56,0,.56],[.92,.7,.71],[.94,.955,.94],[1.044,1.004,.966],[1.137,.92,.9],[1.157,.801,.812,0,.66],[1.194,.965,.998],[1.315,1.071,1.01],[1.417,1.116,1.18],[1.48,1.04,1.06],[1.536,.833,.893],[1.559,.461,.646],[1.572,.218,.37]];
     if (puffy) for (const j of [7,3]) armRows.splice(j,0,[armRows[j][0]-.048,.872,.89,0,.65,0,.012]);
@@ -386,6 +386,39 @@ function rrDress(s, distant = false) {
     }
   }
 
+  if (s.extra) {
+    // Build the chosen piece into the same skinned draw at both detail levels.
+    attach(3);
+    if (s.extra === 1) {
+      // Chunky wraparounds, over the top of Doris's readers.
+      const z = s.glasses ? .222 : .198;
+      for (const k of [-1, 1]) {
+        oval(0x111021,.064*k,1.722,z,.076,.044,.021,14);
+        oval(0x145670,.064*k,1.725,z+.009,.071,.032,.017,14);
+        cord(0x4df9fb,.006,[[.022*k,1.744,z+.025],[.081*k,1.749,z+.022],[.137*k,1.744,z+.004]]);
+        cord(0x181329,.013,[[.125*k,1.733,z],[.15*k,1.747,.132],[.145*k,1.741,.026]]);
+      }
+    } else if (s.extra === 2) {
+      // Mini sound system on a harness. Offset the cabinet for the scooter.
+      attach(2);
+      const rear = s.scooter ? -.29 : -.26;
+      cut(0x1b2631,0,[[1.052,.167,.087,rear],[1.08,.218,.108,rear],[1.444,.218,.108,rear],[1.489,.152,.062,rear]],10);
+      for(const y of [1.18,1.356]){
+        oval(0x070912,0,y,rear-.102,.091,.091,.024,12);
+        oval(0xff471c,0,y,rear-.11,.07,.071,.026,12);
+        oval(0xf3cc3b,0,y,rear-.12,.046,.046,.019,10);
+      }
+      for(const k of [-1,1]) cord(0xfb5024,.019,[[.121*k,1.29,rear],[.153*k,1.56,0],[.177*k,1.429,depth*.988],[.192*k,1.117,depth*.73],[.238*k,1.12,0],[.151*k,1.1,rear]]);
+    } else if (s.extra === 3) {
+      const y = s.hoops ? 1.991 : s.bag ? 1.924 : s.scooter ? 1.911 : 1.881;
+      cut(gold,0,[[y,.161,.158],[y+.027,.174,.174],[y+.069,.173,.173]],16);
+      for (let i=0;i<8;i++) {
+        const a=i*TAU/8, x=.138*Math.sin(a), z=.138*Math.cos(a);
+        cut(gold,x,[[y+.059,.062,.062,z],[y+.158,.007,.007,z]],7);
+        oval(0xe63646,x,y+.161,z,.018,.018,.018,7);
+      }
+    }
+  }
   if (isDoris) {
     // Scooter goes on the fixed chassis so her shoulders can rock independently.
     attach(0);
@@ -563,6 +596,7 @@ function animHumanoid(u, dt) {
   an.fwd=lerp(an.fwd??1,fwd,damp);
   const sprint=u.sprinting?an.run:0, kick=an.kick||0;
   rrPose(p,an.clock,an.phase,an.run,sprint,an.fwd,an.side,an.air,an.aimK,clamp(u.aimPitch||0,-1.15,1.1),kick,an.cheerK,u.stunT>0?1:0,an.reload);
+  if (p.move && an.cheerK > .01) lockerDance(p,an.clock,an.cheerK);
   an.kick=kick*Math.exp(-dt*13);
 }
 
@@ -633,4 +667,92 @@ function heroWeaponProp(kind) {
     rrProps.set(kind,geom);
   }
   return new THREE.Mesh(rrProps.get(kind),rrCloth);
+}
+
+// Rim lighting is view-relative. Share one material per side and a softer variant for the local player.
+// The saved material is also used when a hit flash or stealth effect expires.
+const rrTeamMaterials = [];
+function rrTeamMaterial(ally,local) {
+  const key = local ? 2 : ally ? 1 : 0;
+  if (!rrTeamMaterials[key]) {
+    const mat = rrCloth.clone();
+    mat.customProgramCacheKey = () => 'king-edge-' + key;
+    mat.onBeforeCompile = s => {
+      rrCloth.onBeforeCompile(s);
+      const colour = ally ? 'vec3(.68,1.,.018)' : 'vec3(1.,.066,.037)';
+      const mixAmount = local ? '.002+.37*smoothstep(.60,.97,edge)' : '.008+.66*smoothstep(.47,.92,edge)';
+      s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>',
+        'outgoingLight = mix(outgoingLight,' + colour + ',' + mixAmount + ');\n#include <opaque_fragment>');
+    };
+    rrTeamMaterials[key] = mat;
+  }
+  return rrTeamMaterials[key];
+}
+
+function rrApplyKit(p,id,look) {
+  if (p.custom) { p.custom.geo.dispose(); p.custom.far?.dispose(); }
+  const [outfit,shoes,extra,move] = look;
+  p.move = move;
+  const s = {...HERO_LOOKS[id]};
+  if (outfit) {
+    const [top,bottom,stripe] = LOCKER_SLOTS[0].items[outfit].colours;
+    Object.assign(s,{top,bottom,sleeve:top,stripe});
+    if (s.hatColor) s.hatColor = top;
+    if (s.coat) s.coat = top;
+    if (s.collar) s.collar = stripe;
+  }
+  if (shoes) s.shoes = LOCKER_SLOTS[1].items[shoes].colours[0];
+  if (extra) s.extra=extra;
+  // Only the original outfits are in the permanent mesh cache. A changing
+  // selection, or many visiting players, must not grow the cache indefinitely.
+  p.look = s;
+  p.custom = (outfit || shoes || extra) ? rrDress(s) : null;
+  p.model = p.custom || rrCostumes.get(JSON.stringify(HERO_LOOKS[id]));
+  p.distant = false;
+  p.skin.geometry = p.model.geo;
+}
+function dressFighter(u,look) {
+  const p = u?.mesh?.userData.P;
+  if (!p || !Object.hasOwn(HERO_LOOKS,u.def?.id)) return;
+  u.look = lockerClean(look);
+  rrApplyKit(p,u.def.id,u.look);
+  p.skin.userData.m0 = G.king ? rrTeamMaterial(u.team === MT,u===G.player) : rrCloth;
+  if (!u.override) p.skin.material = p.skin.userData.m0;
+  if (!p.handlesRemoval) {
+    p.handlesRemoval = true;
+    u.mesh.addEventListener('removed',() => {
+      if (p.custom) { p.custom.geo.dispose(); p.custom.far?.dispose(); }
+    });
+  }
+}
+
+function lockerDance(p,t,k) {
+  const beat = Math.sin(t*6.7), bob = Math.sin(t*13.4);
+  if (p.move===1) {
+    // Lean into the dab. Keep the right hand free of the face.
+    p.torso.rotation.z += .32*k;
+    p.torso.rotation.x += .19*k;
+    p.head.rotation.x += .41*k;
+    p.head.rotation.y -= .45*k;
+  } else {
+    const bounce = p.move===2 ? .15 : .27;
+    p.torso.rotation.z += bounce*beat*k;
+    p.body.rotation.y += k*.25*beat;
+    if (!p.seated) p.body.position.y += k*.025*bob;
+  }
+  for (const arm of p.limbs) {
+    const side=arm.k;
+    let lift,reach,bend;
+    if (p.move===1) {
+      lift=side===1 ? -.78 : -.22;
+      reach=side===1 ? 1.31 : 1.83;
+      bend=side===1 ? -2.1 : -.13;
+    } else if(p.move===2) {
+      lift=-1.66+side*.88*beat; reach=.55; bend=-1.13-.36*bob;
+    } else {
+      lift=-1.18+.22*bob; reach=1.05+side*.39*beat; bend=-.35-.27*beat;
+    }
+    arm.upper.rotation.set(lerp(arm.upper.rotation.x,lift,k),side*.23,lerp(arm.upper.rotation.z,side*reach,k),'ZXY');
+    arm.lower.rotation.set(lerp(arm.lower.rotation.x,bend,k),0,p.move===1 && side===1 ? -k*.48 : 0,'ZXY');
+  }
 }
