@@ -18,41 +18,73 @@ let _uid = 1;
 // ---------------------------------------------------------------- particles
 class PPool {
   constructor(scene, n, additive) {
-    this.n = n; this.i = 0;
+    this.n = n; this.i = 0; this.used = 0; this.colDirty = false;
     this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 4); this.size = new Float32Array(n);
     this.vel = new Float32Array(n * 3); this.life = new Float32Array(n); this.max = new Float32Array(n); this.grav = new Float32Array(n); this.s0 = new Float32Array(n); this.grow = new Float32Array(n);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('aColor', new THREE.BufferAttribute(this.col, 4));
     g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    for (const a of Object.values(g.attributes)) a.setUsage(THREE.DynamicDrawUsage);
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 600 } }, transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      vertexShader: 'attribute float aSize; attribute vec4 aColor; varying vec4 vC; uniform float uScale; void main(){ vC=aColor; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*uScale/max(0.1,-mv.z); gl_Position=projectionMatrix*mv; }',
-      fragmentShader: 'varying vec4 vC; void main(){ vec2 c=gl_PointCoord-0.5; float d=dot(c,c); if(d>0.25) discard; gl_FragColor=vec4(vC.rgb, vC.a*smoothstep(0.25,0.04,d)); }',
+      defines: additive ? { EMBER: 1 } : {},
+      vertexShader: `attribute float aSize; attribute vec4 aColor; varying vec4 vC;
+        uniform float uScale;
+        void main(){
+          vec4 mv = modelViewMatrix * vec4(position,1.0);
+          vC = aColor;
+          vC.a *= smoothstep(.3,1.45,-mv.z) * (1. - smoothstep(64.,118.,-mv.z));
+          gl_PointSize = min(240., aSize*uScale / max(.3,-mv.z));
+          gl_Position = aSize > .001 ? projectionMatrix*mv : vec4(2.,2.,2.,1.);
+        }`,
+      fragmentShader: `varying vec4 vC;
+        void main(){
+          vec2 c = gl_PointCoord*2.-1.;
+          float d = dot(c,c);
+          if(d>=1.) discard;
+          #ifdef EMBER
+            float core = exp(-13.*d);
+            vec3 glow = mix(vC.rgb,vec3(1.),core*.78);
+            gl_FragColor = vec4(glow,vC.a*(core + .38*(1.-d)*(1.-d)));
+          #else
+            float edge = .9 + .16*sin(c.x*10. + c.y*6.)*sin(c.y*10.-c.x*6.);
+            gl_FragColor = vec4(vC.rgb*(1.-c.y*.22), vC.a*(1.-smoothstep(.02,edge,d)));
+          #endif
+        }`,
     });
-    this.pts = new THREE.Points(g, this.mat); this.pts.frustumCulled = false; scene.add(this.pts);
+    this.pts = new THREE.Points(g, this.mat); this.pts.frustumCulled = false; this.pts.visible = false; scene.add(this.pts);
   }
   emit(x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, grav = 0, grow = 0) {
     const i = this.i; this.i = (i + 1) % this.n;
+    this.used = Math.max(this.used, i + 1); this.colDirty = true;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b; this.col[i * 4 + 3] = a;
     this.life[i] = this.max[i] = life; this.size[i] = this.s0[i] = size; this.grav[i] = grav; this.grow[i] = grow;
   }
   update(dt) {
-    const { pos, vel, life, max, size, s0, grav, grow, col, n } = this;
-    for (let i = 0; i < n; i++) {
+    if (!this.used) return;
+    const { pos, vel, life, max, size, s0, grav, grow } = this;
+    let end = 0;
+    for (let i = 0; i < this.used; i++) {
       if (life[i] <= 0) continue;
       life[i] -= dt;
       if (life[i] <= 0) { size[i] = 0; continue; }
+      end = i+1;
       vel[i * 3 + 1] -= grav[i] * dt;
       pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
       if (pos[i * 3 + 1] < 0.03) { pos[i * 3 + 1] = 0.03; vel[i * 3 + 1] *= -0.3; vel[i * 3] *= 0.6; vel[i * 3 + 2] *= 0.6; }
       const k = life[i] / max[i];
       size[i] = (s0[i] + grow[i] * (1 - k)) * Math.min(1, k * 3);
     }
-    const a = this.pts.geometry.attributes; a.position.needsUpdate = true; a.aSize.needsUpdate = true; a.aColor.needsUpdate = true;
+    this.used = end; this.pts.visible = end > 0;
+    if (!end) { this.i = 0; return; }
+    const g = this.pts.geometry, a = g.attributes;
+    g.setDrawRange(0,end); a.position.needsUpdate = true; a.aSize.needsUpdate = true;
+    if (this.colDirty) a.aColor.needsUpdate = true;
+    this.colDirty = false;
   }
 }
 const FX = { sparks: null, smoke: null, rings: [], blobs: [] };
@@ -78,7 +110,142 @@ function fxBlob(x, y, z, r, hexn, life = 0.25) {
   m.position.set(x, y, z); m.scale.setScalar(0.2); G.scene.add(m);
   FX.blobs.push({ m, t: 0, life, r });
 }
+// One shadow batch and one trail batch for the entire match, including
+// network replicas. No projected decals, render targets or per-shot lights.
+function makeStreetVfx() {
+  function makeBatch(count, vertexShader, fragmentShader, additive) {
+    const geo = new THREE.InstancedBufferGeometry().copy(GEO.plane);
+    const a = new THREE.InstancedBufferAttribute(new Float32Array(count*4),4).setUsage(THREE.DynamicDrawUsage);
+    const b = new THREE.InstancedBufferAttribute(new Float32Array(count*4),4).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('dataA',a); geo.setAttribute('dataB',b);
+    const mat = new THREE.ShaderMaterial({
+      uniforms:{streetNoise:{value:W.water}},
+      vertexShader: 'attribute vec4 dataA; attribute vec4 dataB; varying vec2 vUV; varying vec4 vCol;\n' + vertexShader,
+      fragmentShader: 'varying vec2 vUV; varying vec4 vCol;\n' + fragmentShader,
+      transparent:true, depthWrite:false, side:THREE.DoubleSide, forceSinglePass:true,
+      blending:additive ? THREE.AdditiveBlending : THREE.NormalBlending
+    });
+    const mesh = new THREE.Mesh(geo,mat); mesh.frustumCulled = false;
+    mesh.renderOrder = additive ? 3 : -1; G.scene.add(mesh);
+    return { mesh, a, b, count, finish(n) {
+      mesh.visible = n>0; geo.instanceCount = n;
+      if (n) a.needsUpdate = b.needsUpdate = true;
+    }};
+  }
+  const ground = makeBatch(176, `
+    varying vec2 wetPos;
+    void main() {
+      vec2 q = position.xy*2.;
+      vUV = q; vCol = vec4(.008,.012,.018,dataB.a);
+      vec2 f = dataB.xy;
+      vec2 pos = dataA.xz + q.x * dataA.w * vec2(f.y,-f.x) + q.y * dataB.z * f;
+      wetPos = pos;
+      gl_Position = projectionMatrix*viewMatrix*vec4(pos.x,dataA.y,pos.y,1.);
+    }`,`
+    uniform sampler2D streetNoise;
+    varying vec2 wetPos;
+    void main(){
+      if (vCol.a < 0.) {
+        // A broken dark reflection towards the eye, restricted to wet patches.
+        vec3 puddle = texture2D(streetNoise,wetPos/11.5).rgb;
+        vec2 ripple = texture2D(streetNoise,wetPos/2.1).gb-.5;
+        float x = vUV.x+ripple.x*.45;
+        float y = vUV.y+ripple.y*.18;
+        float width = mix(.45,.88,smoothstep(-.1,.45,y));
+        float opacity = (1.-smoothstep(width*.24,width,abs(x))) * (1.-smoothstep(.48,1.,abs(y)));
+        gl_FragColor = vec4(vCol.rgb, -vCol.a * opacity * (.13 + smoothstep(.42,.68,puddle.r)));
+      } else {
+        float d = dot(vUV,vUV);
+        gl_FragColor = vec4(vCol.rgb,vCol.a*(1.-smoothstep(0.,1.,d))*(.49+.51*exp(-5.*d)));
+      }
+    }`, false);
+  const trails = makeBatch(140, `
+    void main() {
+      vUV = uv;
+      vec4 head = viewMatrix*vec4(dataA.xyz,1.);
+      float colour = dataB.w;
+      vCol = vec4(floor(colour / 65536.),mod(floor(colour/256.),256.),mod(colour,256.),255.)/255.;
+      vCol.a *= smoothstep(.9, 2., -head.z)*(1.-smoothstep(60.,108.,-head.z));
+      vec3 dir = mat3(viewMatrix)*dataB.xyz;
+      vec3 right = cross(dir,head.xyz);
+      float mag = max(.001,length(right));
+      vec3 point = head.xyz - dir*(1.-uv.x) + (right/mag)*dataA.w*(uv.y-.5);
+      gl_Position = projectionMatrix*vec4(point,1.);
+    }`,`
+    void main(){
+      float radius = abs(vUV.y*2.-1.);
+      float core = 1.-smoothstep(.01,.31,radius);
+      float glow = (1.-radius)*(1.-radius);
+      gl_FragColor = vec4(mix(vCol.rgb,vec3(1.),core*.44), (.62*glow+.42*core)*vUV.x*vCol.a);
+    }`, true);
+  // The amber chevrons move along the lane before the bus reaches the player.
+  const lane = new THREE.Mesh(GEO.plane,new THREE.ShaderMaterial({
+    uniforms:{ time: {value:0}, dir: {value:1} },
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+    vertexShader:`varying vec2 p; void main(){p = uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 p; uniform float time,dir;
+      void main(){
+        float edge = abs(p.y*2.-1.);
+        float mask = abs(fract(p.x*dir*24. + .27*edge - time * 1.6)-.5);
+        float arrow = (1.-smoothstep(.04,.065,mask))*(1.-smoothstep(.65,.75,edge));
+        float rail = smoothstep(.90,.95,edge);
+        gl_FragColor = vec4(1.,.35,.055, (.09+.54*arrow+.5*rail)*(.76+.24*sin(11.*time)));
+      }`
+  }));
+  lane.rotation.x = -Math.PI/2; lane.scale.set(96,3.4,1); lane.visible=false; G.scene.add(lane);
+  return {ground,trails,lane};
+}
+const TRAIL_TINT = {wing:0xff9e53, cd:0x97ebff, eel:0xd7ff91, slipper:0xff69b2, rocket:0xff9933, mortar:0xffcf55, bingo:0xff7a7e, spud:0xf9c476, hoop:0xffc957, throw:0xffcc86, vape:0x8deaff};
+function updateStreetVfx(dt) {
+  if (!G.running && !FX.street) return;
+  const { ground, trails, lane } = FX.street || (FX.street = makeStreetVfx());
+  if (!G.running) { ground.finish(0); trails.finish(0); lane.visible=false; return; }
+  const guest = NET.role === 'guest';
+  let n=0, j=0;
+  for (const u of G.units) {
+    if (!u.alive || u.kind==='hq' || !u.mesh.visible || n>=ground.count) continue;
+    if ((u.buffs?.stealthT>0 || u.flags & 4) && u.team!==MT) continue;
+    const y = u.y>0.3 ? groundAt(u.x,u.z,u.y) : 0;
+    const rise = Math.max(0,u.y-y), r = u.r*1.92 + rise*.12;
+    ground.a.setXYZW(n,u.x,y+.075,u.z,r);
+    ground.b.setXYZW(n++,Math.sin(u.yaw),Math.cos(u.yaw),r*(u.def?.scooter || u.kind==='pet'?1.5:1.07),.84/(1+rise*1.6));
+    if (u.kind==='hero' && n<ground.count && rise<.5 && y===0) {
+      const dx=CAM.pos.x-u.x, dz=CAM.pos.z-u.z, d=Math.hypot(dx,dz);
+      if(d>1 && d<31) {
+        const len = Math.min(3.5,d*.88/(Math.max(.5,CAM.pos.y)+1.8));
+        ground.a.setXYZW(n,u.x+dx*len/d,.047,u.z+dz*len/d,.68);
+        ground.b.setXYZW(n++,dx/d,dz/d,len,-.52*(1-rise*2));
+      }
+    }
+  }
+  let bus;
+  for (const v of (guest ? NET.veh.values() : G.vehicles)) {
+    if (n>=ground.count) break;
+    const long = v.vtype === 'bus' || (guest && v.speed === 27);
+    if (long) bus = v;
+    ground.a.setXYZW(n,v.x,.075,v.z,1.98);
+    ground.b.setXYZW(n++,v.dx,v.dz,long?7.6:3.3,.8);
+  }
+  ground.finish(n);
+  for (const p of (guest ? NET.projs.values() : G.projs)) {
+    const tint = TRAIL_TINT[p.kind]; if (!tint || j>=trails.count) continue;
+    const len = p.kind==='slipper' ? .04 : .031;
+    trails.a.setXYZW(j, p.x, p.y, p.z, p.kind === 'eel' ? 0.092 : 0.175);
+    trails.b.setXYZW(j++,p.vx*len,p.vy*len,p.vz*len,tint);
+  }
+  trails.finish(j);
+  lane.visible = G.busT < 4 || !!(bus && bus.x * bus.dx < 30);
+  if (lane.visible) {
+    const dir = bus ? bus.dx : -G.busDir;
+    lane.position.set(0,.091,dir*1.2);
+    lane.material.uniforms.dir.value=dir; lane.material.uniforms.time.value+=dt;
+  }
+  for (const h of (guest ? NET.haz.values() : G.hazards)) if (h.model?.userData.takeaway) {
+    h.model.rotation.y += dt*1.8; h.model.position.y = .36+.13*Math.sin(h.t*4);
+  }
+}
 function fxUpdate(dt) {
+  updateStreetVfx(dt);
   FX.sparks.update(dt); FX.smoke.update(dt);
   for (let i = FX.rings.length - 1; i >= 0; i--) {
     const o = FX.rings[i]; o.t += dt; const k = o.t / o.life;
@@ -119,7 +286,7 @@ function spawnHero(heroId, team, isPlayer, remote) {
   const def = HEROES[heroId], mesh = makeHumanoid(HERO_LOOKS[heroId]);
   mesh.userData.P.armR.add(heroWeaponProp(def.weapon.kind));
   const s = sideOf(team);
-  const u = baseUnit('hero', team, isPlayer ? 0 : (team === 0 ? -3 : 3) * (G.heroes.filter((h) => h.team === team).length ? -1 : 1), s * W.spawnZ, {
+  const u = baseUnit('hero', team, isPlayer ? 0 : (team === 0 ? -3 : 3) * (G.heroes.filter((h) => h.team === team).length ? -1 : 1), s * spawnLine(), {
     def, name: (remote && remote.name) || def.name, hp: def.hp, maxHp: def.hp, speed: def.speed, mesh, isPlayer: !!isPlayer, remote: !!remote, pid: remote ? remote.pid : 0, human: !!(isPlayer || remote), forceT: 0, bounty: 150, r: def.scooter ? 0.55 : 0.45,
     ammo: def.weapon.mag, reloadT: 0, fireCd: 0, cdQ: 2, cdE: 4, ult: 0, respawnT: 0,
     buffs: { speedT: 0, speedMul: 1, dmgT: 0, dmgMul: 1, drT: 0, drMul: 1, stealthT: 0, rateT: 0, rateMul: 1, healT: 0, healRate: 0 },
@@ -179,7 +346,7 @@ function knock(u, dx, dz, force, up = 0) {
   if (u.remote) u.forceT = Math.max(u.forceT || 0, 0.45);
   u.kbx += (dx / d) * force; u.kbz += (dz / d) * force; if (up) u.vy = Math.max(u.vy, up);
 }
-function hqVulnerable(team) { return team === 0 ? G.zones[0].owner === 1 : G.zones[2].owner === 0; }
+function hqVulnerable(team) { return !G.rush && G.time < GOLDEN_START && (team === 0 ? G.zones[0].owner === 1 : G.zones[2].owner === 0); }
 function speedMul(u) { let m = 1; if (u.slowT > 0) m *= 1 - u.slowAmt; if (u.buffs && u.buffs.speedT > 0) m *= u.buffs.speedMul; return m; }
 function dmgMul(u) { if (!u) return 1; let m = u.dmgBase || 1; if (u.buffs && u.buffs.dmgT > 0) m *= u.buffs.dmgMul; return m; }
 function creditOf(src) { return src && src.owner ? src.owner : src; }
@@ -202,7 +369,7 @@ function damage(t, amt, src, o) {
     if (o && o.quiet) { if (c === G.player) hudHitmarker(false); }
     else viewEv('dmg', c.id, r2(t.x + rnd(-0.3, 0.3)), r2(t.y + t.h + 0.3), r2(t.z), amt, t.kind === 'hero' ? 1 : 0);
   }
-  if (t.human) viewEv('hurt', t.id, amt);
+  if (t.human) viewEv('hurt', t.id, amt, src && Number.isFinite(src.x) ? r2(Math.atan2(src.x - t.x, src.z - t.z)) : null);
   if (t.kind === 'hq' && G.time - G.hqWarnT[t.team] > 12) { G.hqWarnT[t.team] = G.time; viewEv('hqwarn', t.team); }
   if (t.hp <= 0) killUnit(t, src);
   return amt;
@@ -228,11 +395,14 @@ function killUnit(u, src) {
     explodeFx(u.x, 1, u.z, 3.5, 0xffa040); removeUnitMesh(u);
     viewEv('towerdead', c && c.id || 0, nameOf(c), c ? c.team : -1, u.name, u.team);
   } else if (u.kind === 'hero') {
-    u.stats.deaths++; u.streak = 0; u.respawnT = !u.human && G.botTeam[u.team] ? G.diff.respawn : 7; u.dash = null;
+    u.stats.deaths++; u.streak = 0; u.respawnT = G.rush ? 3.5 : !u.human && G.botTeam[u.team] ? G.diff.respawn : 7; u.dash = null;
     fxBurst(u.x, 1.2, u.z, 24, gangOf(u.team).color, 7, 0.7, 0.3); fxSmoke(u.x, 1, u.z, 10, 0x777777, 1.4, 0.8, 1.0);
     floatText(u.x, u.y + 2.6, u.z, pick(u.def.lines.death), '#ffffff', 17, 2);
     u.mesh.visible = false; sfxAt('dead', u.x, u.z, 0.8);
-    if (c && c.kind === 'hero' && enemyKill) { c.stats.kills++; c.streak++; bark(c, pick(c.def.lines.kill)); }
+    if (c && c.kind === 'hero' && enemyKill) {
+      c.stats.kills++; c.streak++; bark(c, pick(c.def.lines.kill));
+      if (c.alive) rallyBlock(c);
+    }
     viewEv('kill', c && c.id || 0, nameOf(c), c ? c.team : -1, c && c.kind === 'hero' ? 1 : 0, u.id, u.name, u.team, pick(BANTER.killfeed), c && c.streak || 0);
   } else if (u.kind === 'hq') {
     for (let i = 0; i < 8; i++) after(i * 0.18, () => explodeFx(rnd(-12, 12), rnd(1, 8), sideOf(u.team) * (W.hqFrontZ - rnd(0, 3)), 5, 0xffa040));
@@ -444,7 +614,10 @@ function moveUnit(u, dt) {
   u.vy -= 22 * dt; u.y += u.vy * dt;
   u.blocked = resolveCircle(u);
   const gy = groundAt(u.x, u.z, u.y);
-  if (u.y <= gy) { u.y = gy; u.vy = 0; u.onGround = true; } else u.onGround = false;
+  if (u.y <= gy) {
+    if (!u.onGround && u === G.player && u.vy < -4) CAM.landing = clamp(-u.vy * 0.013, 0, 0.16);
+    u.y = gy; u.vy = 0; u.onGround = true;
+  } else u.onGround = false;
   u.anim.speed = hyp(u.x - ox, u.z - oz) / Math.max(dt, 1e-4);
 }
 function tickStatus(u, dt) {
@@ -469,27 +642,31 @@ function separateUnits() {
       if (a.isStatic && b.isStatic) continue;
       const dx = b.x - a.x, dz = b.z - a.z, rr = a.r + b.r, d2 = dx * dx + dz * dz;
       if (d2 >= rr * rr || Math.abs(a.y - b.y) > 1.6) continue;
-      const d = Math.sqrt(d2) || 0.01, push = (rr - d), nx = dx / d, nz = dz / d;
+      const d = Math.sqrt(d2), push = rr - d, nx = d ? dx / d : 1, nz = d ? dz / d : 0;
       if (a.isStatic) { b.x += nx * push; b.z += nz * push; }
       else if (b.isStatic) { a.x -= nx * push; a.z -= nz * push; }
-      else { const wa = a.kind === 'hero' ? 0.3 : 0.5; a.x -= nx * push * wa; a.z -= nz * push * wa; b.x += nx * push * (1 - wa); b.z += nz * push * (1 - wa); }
+      else { const wa = a.kind === b.kind ? 0.5 : a.kind === 'hero' ? 0.3 : b.kind === 'hero' ? 0.7 : 0.5; a.x -= nx * push * wa; a.z -= nz * push * wa; b.x += nx * push * (1 - wa); b.z += nz * push * (1 - wa); }
     }
+    if (!a.isStatic) resolveCircle(a);
   }
 }
 function tickHero(u, dt) {
   const b = u.buffs;
   for (const k of ['speedT', 'dmgT', 'drT', 'stealthT', 'rateT', 'healT']) if (b[k] > 0) b[k] -= dt;
   if (b.healT > 0) heal(u, b.healRate * dt);
-  if (u.fireCd > 0) u.fireCd -= dt;
+  u.fireCd = u.fireCd > 0 ? u.fireCd - dt : 0;
   if (u.cdQ > 0) u.cdQ -= dt; if (u.cdE > 0) u.cdE -= dt;
-  u.ult = Math.min(100, u.ult + dt * 0.55);
+  u.ult = Math.min(100, u.ult + dt * (G.rush ? 1.5 : 0.55));
   if (u.reloadT > 0) { u.reloadT -= dt; if (u.reloadT <= 0) { u.ammo = u.def.weapon.mag; } }
   // home turf: stood by your own shop you patch up and reload
-  const s = sideOf(u.team), nearBase = Math.abs(u.z - s * W.spawnZ) < 14 && Math.abs(u.x) < 30;
+  const s = sideOf(u.team), nearBase = Math.abs(u.z - s * spawnLine()) < 14 && Math.abs(u.x) < 30;
   if (nearBase && u.hp < u.maxHp && G.time - u.lastHurtT > 3) { heal(u, u.maxHp * 0.22 * dt); if (Math.random() < dt * 6) fxBurst(u.x, u.y + 1, u.z, 1, 0x7dff8a, 1.2, 0.5, 0.18, -3); }
   else if (G.time - u.lastHurtT > 6 && u.hp < u.maxHp) heal(u, 14 * dt);
   // rewind history for MC Pull-Up
-  u.histT -= dt; if (u.histT <= 0) { u.histT = 0.25; u.hist.push({ x: u.x, y: u.y, z: u.z, hp: u.hp }); if (u.hist.length > 13) u.hist.shift(); }
+  if (u.def.id === 'pullup') {
+    u.histT -= dt;
+    if (u.histT <= 0) { u.histT += 0.25; u.hist.push({ x: u.x, y: u.y, z: u.z, hp: u.hp }); if (u.hist.length > 13) u.hist.shift(); }
+  }
   if (u.dash) {
     const d = u.dash; d.t += dt;
     u.vx = d.dx * d.speed; u.vz = d.dz * d.speed; u.yaw = Math.atan2(d.dx, d.dz);
@@ -503,11 +680,16 @@ function tickHero(u, dt) {
 }
 function respawnHero(u) {
   const s = sideOf(u.team);
-  u.alive = true; u.hp = u.maxHp; u.x = u.isPlayer ? 0 : rnd(-5, 5); u.z = s * (W.spawnZ + rnd(-1, 3)); u.y = 0; u.vx = u.vz = u.vy = u.kbx = u.kbz = 0;
+  u.alive = true; u.hp = u.maxHp; u.x = u.isPlayer ? 0 : rnd(-5, 5); u.z = s * (spawnLine() + rnd(-1, 3)); u.y = 0; u.vx = u.vz = u.vy = u.kbx = u.kbz = 0;
   u.slowT = u.stunT = u.burnT = 0; u.ammo = u.def.weapon.mag; u.reloadT = 0; u.yaw = u.team === 0 ? Math.PI : 0; u.mesh.visible = true; u.ai.target = null; u.ai.mode = 'push';
-  u.hist.length = 0;
+  u.hist.length = 0; u.histT = 0;
+  u.blindT = u.burnAcc = u.burnDps = u.fireCd = u.barkT = u.flashT = 0;
+  u.lastHitBy = u.burnSrc = null; u.ai.detourT = u.ai.stuckT = u.ai.thinkT = 0;
+  u.lastHurtT = G.time - 7; u.sprinting = false; u.anim.speed = 0;
+  for (const k of ['speedT', 'dmgT', 'drT', 'stealthT', 'rateT', 'healT']) u.buffs[k] = 0;
+  setOverride(u, null);
   fxRing(u.x, u.z, 0.5, 3, gangOf(u.team).color, 0.5);
-  if (u.isPlayer) { hudDead(false); CAM.yaw = u.team === 0 ? Math.PI : 0; CAM.pitch = 0.05; }
+  if (u.isPlayer) { hudDead(false); CAM.yaw = u.team === 0 ? Math.PI : 0; CAM.pitch = -0.045; }
   if (u.remote) u.forceT = 0.6;
   if (Math.random() < 0.6) bark(u, pick(u.def.lines.spawn));
 }

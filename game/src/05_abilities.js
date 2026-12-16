@@ -31,7 +31,8 @@ function tryFire(u, aim) {
   const w = u.def.weapon;
   if (w.mag && u.ammo <= 0) { startReload(u); return false; }
   const m = muzzleOf(u), me = u === G.player;
-  u.fireCd = 1 / (w.rate * (u.buffs.rateT > 0 ? u.buffs.rateMul : 1));
+  // Carry the fractional frame on consecutive throws so the cadence holds at 30 Hz.
+  u.fireCd = 1 / (w.rate * (u.buffs.rateT > 0 ? u.buffs.rateMul : 1)) + Math.max(-0.04, u.fireCd);
   if (w.mag) u.ammo--;
   u.anim.aimT = 0.7; u.anim.kick = 0.3; u.aimPitch = Math.asin(clamp(aim.dy, -1, 1));
   if (u.buffs.stealthT > 0) u.buffs.stealthT = Math.min(u.buffs.stealthT, 0.6); // shooting gives the game away
@@ -61,7 +62,7 @@ function ultShout(u) {
   const g = gangOf(u.team);
   floatText(u.x, u.y + 3.2, u.z, u.def.ult.name.toUpperCase(), g.css, 22, 1.8);
   bark(u, pick(u.def.lines.ult)); sfxAt('ult', u.x, u.z, 1);
-  viewEv('ult', u.id, u.team, u.name, u.def.ult.name, r2(u.x), r2(u.z)); if (false) hudBanner(u.name.toUpperCase() + ': ' + u.def.ult.name.toUpperCase(), 'Might want to move.', '#ff5a4d', 1.6);
+  viewEv('ult', u.id, u.team, u.name, u.def.ult.name, r2(u.x), r2(u.z));
 }
 
 // Each hero: q / e / ult cast functions (return false if it can't be cast right now)
@@ -75,6 +76,7 @@ const ABIL = {
     },
     ult(u, aim) {
       const [dx, dz] = flatDir(u, aim), x = u.x + dx * 3, z = u.z + dz * 3, col = gangOf(u.team).color;
+      if (pointBlocked(x, 0.45, z) || !losClear(u.x, u.y + 1, u.z, x, 0.45, z)) return false;
       const model = speakerModel(col); model.rotation.y = Math.atan2(dx, dz);
       addHazard({ mtype: 'speaker', myaw: model.rotation.y, x, z, r: 12, life: 8, every: 0.5, team: u.team, src: u, color: col, alpha: 0.1, model,
         pulse(h) { fxRing(h.x, h.z, 1, h.r, col, 0.45); sfxAt('bass', h.x, h.z, 0.9); shakeAt(h.x, h.z, 0.12); model.scale.setScalar(1.12); fxBurst(h.x, 2.6, h.z, 3, col, 3, 0.8, 0.3, -1); },

@@ -1,91 +1,7 @@
-// ============================================================================
-// 09 MAIN: boot, menus, match start/end, the frame loop
-// ============================================================================
-const APP = { state: 'boot', sel: { gang: 'mandem', hero: 'mealdeal', opp: 'random', diff: 'proper' }, last: 0, frameN: 0, set: { sens: 1, music: true, voice: true, shadows: true } };
-
-function saveSettings() { try { localStorage.setItem('rr-settings', JSON.stringify({ set: APP.set, sel: APP.sel })); } catch (e) { /* storage can be unavailable */ } }
-function loadSettings() {
-  try { const o = JSON.parse(localStorage.getItem('rr-settings') || 'null'); if (o) { Object.assign(APP.set, o.set || {}); Object.assign(APP.sel, o.sel || {}); } } catch (e) { /* fine */ }
-  if (!GANGS[APP.sel.gang]) APP.sel.gang = 'mandem';
-  if (!HEROES[APP.sel.hero] || HEROES[APP.sel.hero].gang !== APP.sel.gang) APP.sel.hero = GANGS[APP.sel.gang].heroes[0];
-  if (!DIFFS[APP.sel.diff]) APP.sel.diff = 'proper';
-}
-function applySettings() {
-  CAM.sens = APP.set.sens; AU.musicOn = APP.set.music; AU.voice = APP.set.voice;
-  if (G.renderer) { G.renderer.shadowMap.enabled = APP.set.shadows; if (W.sun) W.sun.castShadow = APP.set.shadows; }
-}
-
-// ---------------------------------------------------------------- menus
-function buildMenu() {
-  const s = APP.sel;
-  $('#gangs').innerHTML = Object.values(GANGS).map((g) =>
-    '<button type="button" class="gang' + (g.id === s.gang ? ' on' : '') + '" data-g="' + g.id + '" style="--c:' + g.css + '">' +
-    '<span class="np"><span class="np-b">' + g.manor + '</span><span class="np-n">' + g.name.replace(g.code, '').replace('The', '').trim() + '</span><span class="np-c">' + g.code + '</span></span>' +
-    '<span class="g-blurb">' + g.blurb + '</span><span class="g-hq"><i></i>Home turf: ' + g.hq + '</span></button>').join('');
-  const g = GANGS[s.gang];
-  $('#heroes').innerHTML = g.heroes.map((id) => {
-    const h = HEROES[id], w = h.weapon;
-    return '<button type="button" class="fighter' + (id === s.hero ? ' on' : '') + '" data-h="' + id + '" style="--c:' + g.css + '">' +
-      '<span class="f-top"><span class="f-name">' + h.name + '</span><span class="f-role">' + h.role + '</span></span>' +
-      '<span class="f-tag">' + h.tagline + '</span>' +
-      '<span class="tape"><span><b>' + h.hp + '</b> health</span><span><b>' + h.speed.toFixed(1) + '</b> pace</span><span><b>' + Math.round(w.dmg * (w.pellets || 1) * w.rate) + '</b> dmg/sec</span></span>' +
-      '<span class="kit">' + [['Click', w], ['Q', h.q], ['E', h.e], ['F', h.ult]].map((k) => '<span><kbd>' + k[0] + '</kbd><span><b>' + k[1].name + '</b> ' + k[1].desc + '</span></span>').join('') + '</span></button>';
-  }).join('');
-  const others = Object.values(GANGS).filter((x) => x.id !== s.gang);
-  if (s.opp === s.gang) s.opp = 'random';
-  $('#opps').innerHTML = '<button type="button" class="chip' + (s.opp === 'random' ? ' on' : '') + '" data-o="random">Surprise me</button>' +
-    others.map((o) => '<button type="button" class="chip' + (s.opp === o.id ? ' on' : '') + '" data-o="' + o.id + '" style="--c:' + o.css + '"><i></i>' + o.name + '</button>').join('');
-  $('#diffs').innerHTML = Object.values(DIFFS).map((d) => '<button type="button" class="chip' + (s.diff === d.id ? ' on' : '') + '" data-d="' + d.id + '">' + d.name + '</button>').join('');
-  $('#diff-sub').textContent = DIFFS[s.diff].sub;
-}
-function bindMenu() {
-  $('#menu').addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    auInit(); sfx('click');
-    const s = APP.sel;
-    if (b.dataset.g) { s.gang = b.dataset.g; s.hero = GANGS[s.gang].heroes[0]; buildMenu(); }
-    else if (b.dataset.h) { s.hero = b.dataset.h; buildMenu(); }
-    else if (b.dataset.o) { s.opp = b.dataset.o; buildMenu(); }
-    else if (b.dataset.d) { s.diff = b.dataset.d; buildMenu(); }
-    else if (b.id === 'go') startMatch();
-    saveSettings();
-  });
-  $('#resume').addEventListener('click', () => { setPaused(false); });
-  $('#quit').addEventListener('click', () => { toMenu(); });
-  $('#again').addEventListener('click', () => {
-    if (!NET.role) { startMatch(); return; }
-    if (NET.role === 'host') { clearMatch(); NET.inMatch = false; G.running = false; APP.state = 'menu'; G.over = false; hostBroadcastLobby(); }
-    else { clearMatch(); guestClear(); NET.inMatch = false; G.running = false; APP.state = 'menu'; G.over = false; }
-    showLobby();
-  });
-  $('#change').addEventListener('click', () => { toMenu(); });
-  const sens = $('#set-sens'), mus = $('#set-music'), voi = $('#set-voice'), shd = $('#set-shadows');
-  sens.value = APP.set.sens; mus.checked = APP.set.music; voi.checked = APP.set.voice; shd.checked = APP.set.shadows;
-  const upd = () => { APP.set.sens = +sens.value; APP.set.music = mus.checked; APP.set.voice = voi.checked; APP.set.shadows = shd.checked; applySettings(); saveSettings(); };
-  for (const el of [sens, mus, voi, shd]) el.addEventListener('input', upd);
-}
-function show(id, on) { $(id).hidden = !on; }
-function setPaused(p) {
-  if (!G.running || G.over) return;
-  G.paused = p; show('#pause', p); APP.last = performance.now();
-  $('#mp-pause-note').hidden = !NET.inMatch;
-  if (p) { IN.fire = IN.alt = false; NET.fire = false; try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { /* ignore */ } $('#tip').textContent = pick(BANTER.tips); }
-  else requestLock();
-}
-function toMenu() {
-  if (NET.role) { netLeave(); }
-  if (NET.proxies.size) guestClear();
-  NET.inMatch = false;
-  clearMatch(); G.running = false; G.paused = false; G.over = false; APP.state = 'menu'; MT = 0;
-  show('#pause', false); show('#end', false); show('#hud', false); show('#menu', true);
-  try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { /* ignore */ }
-  HUD.ovx.clearRect(0, 0, HUD.el.overlay.width, HUD.el.overlay.height);
-  $('#fx-hurt').style.opacity = 0; $('#fx-vape').style.opacity = 0;
-  G.camera.fov = 58; G.camera.updateProjectionMatrix();
-}
-
 // ---------------------------------------------------------------- match lifecycle
 function clearMatch() {
+  resetPlayerView(); G.busDir = 1;
+  APP.round = (APP.round || 0) + 1;
   for (const u of G.units) removeUnitMesh(u);
   for (const p of G.projs) G.scene.remove(p.mesh);
   for (const h of G.hazards) { G.scene.remove(h.disc); h.disc.material.dispose(); if (h.model) G.scene.remove(h.model); }
@@ -99,7 +15,13 @@ function clearMatch() {
 }
 // mp (optional): { gangs:[id,id], diff, players:[{pid,name,team,hero}] } when hosting, or { guest:true, roster, myUid } when joining
 function startMatch(mp) {
+  closeDialog(); document.activeElement?.blur();
   auInit(); musicStart(); clearMatch();
+  G.rush = mp ? !!mp.rush : !!APP.rush;
+  G.held = [0, 0];
+  G.auto = !mp && location.hash === '#auto';
+  APP.timeBase = 0; APP.frames = 0; APP.fast = APP.slow = 0;
+  show('#fps', APP.set.fps);
   if (!mp && NET.role) netLeave();
   const s = APP.sel;
   let g0, g1;
@@ -140,15 +62,25 @@ function startMatch(mp) {
     spawnHero(g0.heroes.find((h) => h !== s.hero), 0, false);
     for (const h of g1.heroes) spawnHero(h, 1, false);
   }
-  CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = 0.05; CAM.cur = CAM.dist; CAM.wobble = 0;
+  if (G.rush) {
+    G.busT = 19;
+    for (const h of G.heroes) { h.ult = 60; h.cdQ = h.cdE = 0; }
+  }
+  CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = -0.045; CAM.cur = CAM.dist; CAM.wobble = 0;
   hudSetup();
   show('#menu', false); show('#end', false); show('#pause', false); show('#lobby', false); show('#hud', true);
   G.running = true; APP.state = 'game'; APP.last = performance.now();
   if (!G.auto) requestLock();
   const mine = gangOf(MT), theirs = gangOf(1 - MT);
-  hudBanner(mine.code + ' vs ' + theirs.code, 'Take the blocks in order, from your end. Then smash up their ' + theirs.hqShort + '.', mine.css, 5.5);
+  if (G.rush) {
+    hudBanner('Junction Rush', 'Hold B for 30 seconds in total. Most time wins at the buzzer.', mine.css, 3.6);
+    after(7, () => hudHint('Take their flag down to stop their clock. Keep going to start yours.', 4.5));
+    return;
+  }
+  hudBanner(mine.code + ' vs ' + theirs.code, 'Take the junction. Push through to their ' + theirs.hqShort + '.', mine.css, 3.2);
   after(7, () => hudHint('Press 1 to 4 to put up defences near your shop or a block you hold', 6));
   after(16, () => hudHint('Stand in the ring to take a block. Hold more blocks than them and their shop bleeds custom.', 7));
+  after(29, () => hudHint('Knock out a rival fighter on a block to speed up the takeover.', 5));
   say(mine.code + ' versus ' + theirs.code + '. Do behave.');
 }
 function endMatch(winner) {
@@ -156,20 +88,24 @@ function endMatch(winner) {
   const won = winner === MT;
   G.over = true; G.won = won; IN.fire = IN.alt = false; NET.fire = false;
   sfx(won ? 'win' : 'dead'); say(won ? 'You run these ends.' : 'You have been moved out.');
+  const round = APP.round;
+  show('#fps', false);
   setTimeout(() => {
-    if (!G.over) return;
+    if (!G.over || APP.round !== round) return;
+    closeDialog(); show('#pause',false);
+    saveResult(won);
     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { /* ignore */ }
     const u = G.player, st = u.stats, m = Math.floor(G.time / 60), s = Math.floor(G.time % 60);
     $('#end-title').textContent = won ? 'You run these endz' : 'You got moved out';
     $('#end').className = 'sheet ' + (won ? 'won' : 'lost');
     $('#end-sub').textContent = pick(won ? BANTER.win : BANTER.lose);
-    $('#end-stats').innerHTML = [['Time on road', m + ':' + (s < 10 ? '0' : '') + s], ['Opps merked', st.kills], ['Times you got merked', st.deaths], ['Youts sent home', st.youts],
-      ['Damage dished out', Math.round(st.dmg).toLocaleString('en-GB')], ['Blocks taken', st.caps], ['Defences put up', st.built], ['Waves survived', G.wave]]
+    $('#end-stats').innerHTML = [['Time on road', m + ':' + (s < 10 ? '0' : '') + s], ['KOs', st.kills], ['Deaths', st.deaths], ['Youts', st.youts],
+      ['Damage', Math.round(st.dmg).toLocaleString('en-GB')], ['Blocks taken', st.caps], ['Defences', st.built], ['Wave', G.wave]]
       .map((r) => '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>').join('');
     $('#again').textContent = NET.role ? 'Back to the lobby' : 'Run it back';
     $('#change').textContent = NET.role ? 'Leave the room' : 'Change fighter';
     show('#hud', false); show('#end', true);
-  }, 2600);
+  }, 1650);
 }
 
 // ---------------------------------------------------------------- frame loop
@@ -212,28 +148,60 @@ function stepGame(dt) {
   if (APP.frameN % 2 === 0) drawMinimap();
   if (netLive()) netHostTick(dt);
 }
+// Change only the 3D buffer, keeping the interface at native CSS resolution.
+// Require successive slow samples and a longer recovery to avoid oscillation.
+function samplePerformance(now) {
+  if (!APP.timeBase) { APP.timeBase = now; APP.frames = 0; return; }
+  const elapsed = now - APP.timeBase;
+  APP.frames++;
+  if (elapsed < 1000) return;
+  const fps = APP.frames * 1000 / elapsed;
+  APP.frames = 0; APP.timeBase = now;
+  if (APP.set.fps) $('#fps').textContent = Math.round(fps) + ' FPS';
+  if (APP.set.quality !== 'auto' || document.hidden || G.time < 1) return;
+  APP.slow = fps < 47 ? APP.slow + 1 : 0;
+  APP.fast = fps > 57 ? APP.fast + 1 : 0;
+  const change = APP.slow >= 2 ? (fps < 26 ? -.2 : -.1) : APP.fast >= 6 ? .05 : 0;
+  const scale = clamp(Math.round((APP.scale + change)*100)/100, .6, 1);
+  if (scale !== APP.scale) { APP.scale = scale; APP.slow = APP.fast = 0; resize(); }
+}
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, Math.max(0.001, (now - APP.last) / 1000)); APP.last = now; APP.frameN++;
-  if (APP.state === 'game') { if (NET.role === 'guest' && NET.inMatch) guestStep(dt); else if (!G.paused || NET.inMatch) stepGame(dt); }
-  else if (APP.state === 'menu') {
-    updateMenuCamera(dt); fxUpdate(dt); updateRain(dt, CAM.pos.x, CAM.pos.z);
-    W.sun.position.set(-48, 60, 30); W.sun.target.position.set(0, 0, 0);
+  const dt = clamp((now - APP.last) / 1000, .001, .075); APP.last = now;
+  if (APP.state !== 'game' || (G.paused && !NET.inMatch) || !$('#end').hidden) {
+    APP.timeBase = 0;
+    return;
   }
+  APP.frameN++;
+  if (NET.role === 'guest' && NET.inMatch) guestStep(dt);
+  else stepGame(dt);
   G.renderer.render(G.scene, G.camera);
+  samplePerformance(now);
 }
 function resize() {
-  const w = Math.max(320, innerWidth), h = Math.max(240, innerHeight), pr = Math.min(window.devicePixelRatio || 1, 1.5);
-  G.renderer.setPixelRatio(pr); G.renderer.setSize(w, h, false);
-  G.camera.aspect = w / h; G.camera.updateProjectionMatrix();
-  const o = HUD.el.overlay; o.width = w; o.height = h;
-  const sc = h * pr * 0.95;
-  FX.sparks.mat.uniforms.uScale.value = sc; FX.smoke.mat.uniforms.uScale.value = sc;
+  const w = Math.max(320, innerWidth), h = Math.max(240, innerHeight);
+  const limit = APP.set.quality === 'high' ? 3840 : 2240;
+  const pr = Math.min(devicePixelRatio || 1, 1.5, limit / w, limit * .625 / h) * APP.scale;
+  // Hysteresis keeps an adaptive render size near the boundary from
+  // allocating a fresh shadow target every time it crosses the threshold.
+  const shadow = W.sun.shadow;
+  const budget = APP.scale < .81 ? 1024 : APP.scale > .94 ? 2048 : shadow.mapSize.x;
+  if (shadow.mapSize.x !== budget) {
+    shadow.map?.dispose();
+    shadow.map = null;
+    shadow.mapSize.set(budget,budget);
+    shadow.needsUpdate = true;
+  }
+  W.rain.geometry.setDrawRange(0, APP.scale < .81 ? 1800 : Infinity);
+  const r=G.renderer;
+  r.setPixelRatio(pr); r.setSize(w, h, false);
+  G.camera.aspect = w/h; G.camera.updateProjectionMatrix();
+  const o = HUD.el.overlay;
+  if(o.width!==w || o.height!==h) {o.width=w; o.height=h;}
+  FX.sparks.mat.uniforms.uScale.value = FX.smoke.mat.uniforms.uScale.value = h * pr * .95;
 }
-
-function start(saved) {
+function start() {
   loadSettings();
-  if (saved && saved.gang && GANGS[saved.gang]) Object.assign(APP.sel, saved);
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas: $('#view'), antialias: true, powerPreference: 'high-performance' }); }
   catch (e) { $('#boot').innerHTML = '<b>No WebGL, no rumble.</b><span>This browser would not start 3D graphics. Try a desktop browser with hardware acceleration switched on.</span>'; return; }
@@ -242,25 +210,19 @@ function start(saved) {
   buildWorld(G.scene);
   FX.smoke = new PPool(G.scene, 900, false); FX.sparks = new PPool(G.scene, 1800, true);
   netWrapFx();
-  hudInit(); bindInput(); buildMenu(); bindMenu(); bindLobby(); applySettings(); resize();
+  hudInit(); bindInput(); buildMenu(); bindMenu(); bindLobby(); applySettings();
   window.addEventListener('resize', resize);
   G.zones = W.zones.map((z) => ({ i: z.i, x: z.x, z: z.z, r: z.r, owner: -1, prog: 0, p0: 0, p1: 0, delta: 0 }));
   APP.state = 'menu'; APP.last = performance.now();
   const b = $('#boot'); if (b) b.remove();
   show('#menu', true);
-  if (/#auto/.test(location.hash)) G.auto = true;
   requestAnimationFrame(frame);
 }
-function bootWhenFontsReady(saved) {
-  const go = () => { if (APP.state === 'boot') { APP.state = 'starting'; start(saved); } };
-  try {
-    const fs = ['34px "League Gothic"', '34px "Alfa Slab One"', '20px "Permanent Marker"', '600 16px "Barlow Condensed"'];
-    Promise.all(fs.map((f) => document.fonts.load(f))).then(go, go);
-  } catch (e) { go(); }
-  setTimeout(go, 2500);
+function bootWhenFontsReady() {
+  const go = () => { if (APP.state === 'boot') { APP.state = 'starting'; start(); } };
+  const fonts = ['34px Anton','34px "League Gothic"', '34px "Alfa Slab One"', '20px "Permanent Marker"', '600 16px "Barlow Condensed"'];
+  Promise.allSettled(fonts.map(f => document.fonts.load(f))).then(go);
+  setTimeout(go, 1300);
 }
 window.__rr = { G, APP, CAM, IN, W, HUD, startMatch, stepGame, endMatch, toMenu, castAbility, spawnTower, setBuild };
-// keep menu choices across a republish; fresh load starts with {}
-try { if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => APP.sel); } catch (e) { /* not in the viewer */ }
-if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(bootWhenFontsReady);
-else bootWhenFontsReady((window.claude && window.claude.hot && window.claude.hot.data) || {});
+bootWhenFontsReady();

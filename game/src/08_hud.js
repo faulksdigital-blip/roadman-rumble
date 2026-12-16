@@ -1,231 +1,399 @@
-// ============================================================================
-// 08 HUD: DOM widgets, world-space overlay (health bars, banter), minimap
-// ============================================================================
-const HUD = { el: {}, bannerT: 0, hintT: 0, hurtK: 0, hitT: 0, feed: [], v: new THREE.Vector3(), last: {}, mapBase: null, slow: 0 };
+// 08 HUD: match state and hotkeys on the DOM, world labels and a tactical map on canvas.
+const HUD = { el: {}, bannerT: 0, hintT: 0, hurtK: 0, hitT: 0, feed: [], v: new THREE.Vector3(), last: {}, mapBase: null };
 
-function hudInit() {
-  const ids = ['hud', 'hq0n', 'hq0b', 'hq1n', 'hq1b', 'hq0s', 'hq1s', 'plates', 'clock', 'banner', 'feed', 'minimap', 'money', 'income', 'vname', 'vcode', 'hpb', 'hpt', 'abQ', 'abE', 'abF', 'ammo', 'build', 'cross', 'hit', 'hint', 'dead', 'overlay', 'fx-hurt', 'fx-vape', 'towers'];
-  for (const id of ids) HUD.el[id] = document.getElementById(id);
-  HUD.ovx = HUD.el.overlay.getContext('2d'); HUD.mmx = HUD.el.minimap.getContext('2d');
-  HUD.el.build.innerHTML = TOWERS.map((t, i) => '<div class="bd" data-id="' + t.id + '"><kbd>' + (i + 1) + '</kbd><span class="bn">' + t.name + '</span><b>' + quid(t.cost) + '</b></div>').join('');
-  HUD.bds = $$('#build .bd');
-  HUD.plates = [];
+// Single-colour stencils, one per ability. No symbol font or network dependency.
+const hudPaths = {
+  nan: 'M3 6l6 8h11v3H7L2 9m7 8-3 5m10-5 3 5M4 4v2h2V4zM9 4h11M15 1v10',
+  fryer: 'M3 10h17l-3 10H6L3 10Zm16 2 4-6M6 7 5 3m5 4V2m4 5 1-4m2 4 1-2m-8 9v2m4-2v2',
+  sound:'M5 2h14v20H5z M10 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M8 15a4 4 0 1 0 8 0 4 4 0 1 0-8 0',
+  bin: 'M4 11h15l-2 10H6L4 11Zm-1 0h18M12 8V2M8 7 4 3m12 4 4-4M3 8H2m20 0h-1',
+  bike: 'M2 16a4 4 0 1 0 8 0 4 4 0 1 0-8 0M14 16a4 4 0 1 0 8 0 4 4 0 1 0-8 0M6 16l4-8h6l-4 8H6l4-8-2-2H6m12 10L15 4h3',
+  hood: 'M3 20 5 9a7 7 0 0 1 14 0l2 11-6 2H9l-6-2Zm5-9 1 2 3-1 3 1 1-2-4-1-4 1Zm3 6h2',
+  rewind: 'M12 4 2 12l10 8V4Zm10 0-10 8 10 8V4Z',
+  disc:'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M5 12a7 7 0 0 1 7-7m7 7a7 7 0 0 1-7 7',
+  horn:'M3 9h6l8-5v16l-8-5H3V9Zm3 6 2 6h3l-1-5M21 9v6M9 9v6',
+  shout:'M2 10h3v4H2zM9 9q2 3 0 6m5-9q4 6 0 12m5-16q6 10 0 20',
+  shield:'M12 2 3 5v6q0 7 9 11 9-4 9-11V5l-9-3Zm-4 9 3 3 5-6',
+  motor:'M3 11 6 4h12l3 7v8H3v-8Zm0 0h18M6 15h2m8 0h2M5 19v2m14-2v2',
+  brew:'M3 10h14v4a7 7 0 0 1-14 0v-4Zm14 1h2a3 3 0 0 1 0 6h-2M3 21h14M7 6q2-2 0-4m6 4q2-2 0-4',
+  bingo:'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 0 6 0 3 3 0 1 0-6 0m0 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  roast:'M2 18h20M4 18a8 8 0 0 1 16 0M10 7h4m-2 0v3M6 21h12M5 3l1 3m13-3-1 3M12 1v2',
+  paw:'M6 19c-2-3 4-9 6-9s8 6 6 9-4 0-6 0-4 3-6 0ZM8 4v2m8-2v2M3 9v2m18-2v2',
+  can:'M7 3h10m-9 0L6 7v12l2 2h8l2-2V7l-2-4M6 10l12-3M6 17l12-3',
+  spark:'M12 8V1m4 9 5-5M8 10 3 5m12 9 6 1M9 14l-6 1m9-3v10m4-4 2 3m-10-3-2 3',
+  pram:'M2 6h3l2 8q5 5 12 0l3-5H6m7 0V2a8 8 0 0 1 8 7M6 20a2 2 0 1 0 4 0 2 2 0 1 0-4 0m9 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  smoke:'M8 18H5a4 4 0 0 1 0-8 7 7 0 0 1 13-1 5 5 0 0 1 1 10h-5M8 13h8m-5 4h2M4 22h7'
+};
+const hudKit = {
+  mealdeal: ['bike', 'hood', 'sound'], pullup: ['rewind', 'disc', 'horn'],
+  arry: ['shout', 'shield', 'motor'], doris: ['brew', 'bingo', 'roast'],
+  dazza: ['paw', 'can', 'spark'], shazza: ['pram', 'smoke', 'shout']
+};
+function hudIcon(id) {
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + hudPaths[id] + '"/></svg>';
 }
 function setText(key, el, text) { if (HUD.last[key] !== text) { HUD.last[key] = text; el.textContent = text; } }
 function setStyle(key, el, prop, val) { if (HUD.last[key] !== val) { HUD.last[key] = val; el.style.setProperty(prop, val); } }
 
-// called once per match
+function hudInit() {
+  const E = HUD.el;
+  const ids = ['hud', 'hq0n', 'hq0b', 'hq1n', 'hq1b', 'hq0s', 'hq1s', 'plates', 'clock', 'banner', 'feed', 'minimap', 'money', 'income', 'vname', 'vcode', 'hpb', 'hpt', 'abQ', 'abE', 'abF', 'ammo', 'build', 'cross', 'hit', 'hint', 'dead', 'overlay', 'fx-hurt', 'fx-vape', 'towers'];
+  for (const id of ids) E[id] = document.getElementById(id);
+  E.minimap.width = 280; E.minimap.height = 550;
+  HUD.ovx = E.overlay.getContext('2d'); HUD.mmx = E.minimap.getContext('2d');
+  const timing = document.createElement('div');
+  timing.id = 'r-time'; E.clock.before(timing);
+  E.wave = document.createElement('span'); E.wave.id = 'r-wave';
+  timing.append(E.clock, E.wave);
+  $('#wallet .wl').textContent = 'Defences';
+  E.build.innerHTML = TOWERS.map((t, i) =>
+    '<div class="bd" data-id="' + t.id + '"><div>' + hudIcon(t.id) + '<kbd>' + (i + 1) + '</kbd></div><span class="bn">' +
+    ['Nan', 'Fryer', 'Sound', 'Bin'][i] + '</span><b>' + quid(t.cost) + '</b></div>').join('');
+  HUD.bds = $$('#build .bd');
+  E.hpt.innerHTML = '<b></b><small></small>';
+  E.state = document.createElement('span'); E.state.id = 'r-state'; E.hpt.after(E.state);
+  E.ammo.innerHTML = '<span></span><div><kbd>R</kbd><b></b><small></small></div><i></i>';
+  E.mag = E.ammo.querySelector('b'); E.magFill = E.ammo.querySelector('i');
+  E.cross.innerHTML = '<i></i><b></b><em></em>';
+  E.hit.innerHTML = '<i></i><b></b>';
+  E.hud.insertAdjacentHTML('beforeend', '<div id="r-capture" hidden><span></span><div><i></i></div></div>');
+  E.cap = $('#r-capture'); E.capBar = E.cap.querySelector('i');
+}
+
 function hudSetup() {
   const E = HUD.el, g0 = gangOf(MT), g1 = gangOf(1 - MT), u = G.player, d = u.def;
-  HUD.last = {};
-  E.hq0n.textContent = g0.hq; E.hq1n.textContent = g1.hq;
-  E.hq0b.style.background = g0.css; E.hq1b.style.background = g1.css;
-  E.plates.innerHTML = ZONE_NAMES.map((n, i) => '<li class="plate"><span class="pk">' + 'ABC'[i] + '</span><span class="pn">' + n + '</span><span class="pc"></span><div class="pb"><i></i></div></li>').join('');
-  HUD.plates = $$('#plates .plate'); // zone 0 (yours) on the left, zone 2 (theirs) on the right
+  HUD.last = {}; HUD.bannerT = HUD.hintT = HUD.hitT = HUD.hurtK = 0; HUD.feed = [];
+  G.hurtAt = -99;
+  document.documentElement.style.setProperty('--mine', g0.css);
+  document.documentElement.style.setProperty('--theirs', g1.css);
+  E.hq0n.textContent = G.rush ? g0.name : g0.hq; E.hq1n.textContent = G.rush ? g1.name : g1.hq;
+  E.plates.innerHTML = ZONE_NAMES.map((n, i) => '<li class="plate" aria-label="' + n + '"><span>' + 'ABC'[i] + '</span><i></i></li>').join('');
+  HUD.plates = $$('#plates .plate');
+  // Keep A/B/C fixed to the world, but orient the shop fronts and route from home to away.
+  E.plates.style.flexDirection = MT === 0 ? 'row' : 'row-reverse';
   E.vname.textContent = NET.inMatch ? u.name : d.name; E.vcode.textContent = g0.code;
-  E.hpb.style.background = g0.css;
-  const fill = (el, key, a) => { el.querySelector('kbd').textContent = key; el.querySelector('.an').textContent = a.name; };
-  fill(E.abQ, 'Q', d.q); fill(E.abE, 'E', d.e); fill(E.abF, 'F', d.ult);
-  E.abF.style.setProperty('--c', g0.css);
-  E.feed.innerHTML = ''; HUD.feed = [];
-  E.dead.hidden = true; E.banner.classList.remove('show'); E.hint.classList.remove('show');
-  document.documentElement.style.setProperty('--mine', g0.css); document.documentElement.style.setProperty('--theirs', g1.css);
-  // minimap backdrop
-  const mw = E.minimap.width, mh = E.minimap.height, c = mkCanvas(mw, mh), x = c.getContext('2d');
-  x.fillStyle = '#15171b'; x.fillRect(0, 0, mw, mh);
-  x.fillStyle = '#2a2d33'; x.fillRect(mapX(-6), 0, mapX(6) - mapX(-6), mh); x.fillRect(0, mapZ(-6), mw, mapZ(6) - mapZ(-6));
-  x.fillStyle = '#4a4f58';
-  for (const k of W.colliders) if (k.h > 3 && !k.ghost) x.fillRect(mapX(k.minX), mapZ(k.minZ), mapX(k.maxX) - mapX(k.minX), mapZ(k.maxZ) - mapZ(k.minZ));
-  HUD.mapBase = c;
+  E.hpt.lastChild.textContent = '/ ' + u.maxHp;
+  E.ammo.querySelector('small').textContent = d.weapon.mag ? '/ ' + d.weapon.mag : '';
+  HUD.skills = [E.abQ, E.abE, E.abF].map((el, i) => {
+    const skill = [d.q, d.e, d.ult][i];
+    el.innerHTML = '<div class="sigil"><i class="cd"></i>' + hudIcon(hudKit[d.id][i]) +
+      '<em></em></div><kbd>' + 'QEF'[i] + '</kbd><span class="an"></span>';
+    el.lastChild.textContent = skill.name.replace('OI! What You Looking At?!', 'Oi!');
+    return { el, cd: el.querySelector('.cd'), label: el.querySelector('em') };
+  });
+  E.feed.replaceChildren(); E.dead.hidden = E.cap.hidden = true;
+  E.hit.className = ''; E.banner.classList.remove('show'); E.hint.classList.remove('show');
+  HUD.mapBase = drawMapBase();
 }
-const mapX = (x) => (x + 57) / 114 * 140;
-const mapZ = (z) => (z + 125) / 250 * 300;
 
 function hudBanner(title, sub, color = '#fff', dur = 3) {
   const b = HUD.el.banner; if (!b) return;
   b.children[0].textContent = title; b.children[1].textContent = sub || ''; b.style.setProperty('--c', color);
   b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); HUD.bannerT = dur;
 }
-function hudHint(text, dur = 3) { const h = HUD.el.hint; if (!h) return; h.textContent = text; h.classList.add('show'); HUD.hintT = dur; }
-function hudFeed(html) {
-  const li = document.createElement('li'); li.innerHTML = html; HUD.el.feed.appendChild(li);
-  HUD.feed.push({ li, t: 7 }); if (HUD.feed.length > 5) { const o = HUD.feed.shift(); o.li.remove(); }
+function hudHint(text, dur = 3) {
+  const h = HUD.el.hint; if (!h) return;
+  h.textContent = text; h.classList.add('show'); HUD.hintT = dur;
 }
-function hudHitmarker(kill) { const h = HUD.el.hit; h.className = kill ? 'kill' : 'on'; HUD.hitT = kill ? 0.45 : 0.12; }
+function hudFeed(html) {
+  // Only the game's emphasis and team colours are markup. Player names remain plain text.
+  const li = document.createElement('li');
+  let run = li;
+  for (const part of html.split(/(<b style="color:#[a-f0-9]{3,6}">|<\/?[bi]>)/gi)) {
+    if (!part) continue;
+    if (/^<b style="color:#[a-f0-9]{3,6}">$/i.test(part) || part === '<b>' || part === '<i>') {
+      run = document.createElement(part[1] === 'i' ? 'i' : 'b');
+      if (part.includes('#')) run.style.color = part.slice(part.indexOf('#'), -2);
+      li.append(run);
+    } else if (part === '</b>' || part === '</i>') run = li;
+    else run.append(part.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
+  }
+  HUD.el.feed.append(li);
+  HUD.feed.push({ li, t: 5 });
+  if (HUD.feed.length > 4) HUD.feed.shift().li.remove();
+}
+function hudHitmarker(kill) {
+  const h = HUD.el.hit;
+  if (!kill && HUD.hitT > 0 && h.classList.contains('kill')) return;
+  h.className = kill ? 'kill' : 'on'; HUD.hitT = kill ? 0.42 : 0.12;
+}
 function hudHurt(amt) { HUD.hurtK = Math.min(1, HUD.hurtK + amt / 90); }
 function hudDead(show, killer) {
   const d = HUD.el.dead; d.hidden = !show;
   if (show) { d.children[0].textContent = pick(BANTER.death); HUD.killer = killer || 'the street'; }
 }
 
+function updateSkill(i, left, total) {
+  const { el, cd, label } = HUD.skills[i], ready = left <= 0;
+  setStyle('cd' + i, cd, 'transform', 'scaleY(' + clamp(left / total, 0, 1).toFixed(2) + ')');
+  setText('skill' + i, label, ready ? '' : i === 2 ? Math.floor(100 - left) + '%' : left < 10 ? left.toFixed(1) : String(Math.ceil(left)));
+  el.classList.toggle('ready', ready);
+}
 function hudUpdate(dt) {
   const E = HUD.el, u = G.player, d = u.def, w = d.weapon;
-  if (HUD.bannerT > 0) { HUD.bannerT -= dt; if (HUD.bannerT <= 0) E.banner.classList.remove('show'); }
-  if (HUD.hintT > 0) { HUD.hintT -= dt; if (HUD.hintT <= 0) E.hint.classList.remove('show'); }
-  if (HUD.hitT > 0) { HUD.hitT -= dt; if (HUD.hitT <= 0) E.hit.className = ''; }
-  for (let i = HUD.feed.length - 1; i >= 0; i--) { const f = HUD.feed[i]; f.t -= dt; if (f.t <= 0) { f.li.remove(); HUD.feed.splice(i, 1); } }
+  if (HUD.bannerT > 0 && (HUD.bannerT -= dt) <= 0) E.banner.classList.remove('show');
+  if (HUD.hintT > 0 && (HUD.hintT -= dt) <= 0) E.hint.classList.remove('show');
+  if (HUD.hitT > 0 && (HUD.hitT -= dt) <= 0) E.hit.className = '';
+  for (let i = HUD.feed.length - 1; i >= 0; i--) {
+    const f = HUD.feed[i]; f.t -= dt;
+    if (f.t <= 0) { f.li.remove(); HUD.feed.splice(i, 1); }
+  }
   HUD.hurtK = Math.max(0, HUD.hurtK - dt * 1.6);
-  const low = u.alive && u.hp < u.maxHp * 0.3 ? 0.35 + 0.15 * Math.sin(G.time * 6) : 0;
-  E['fx-hurt'].style.opacity = Math.max(HUD.hurtK, low).toFixed(2);
-  E['fx-vape'].style.opacity = (u.alive && u.blindT > 0 ? Math.min(1, u.blindT * 2) * 0.85 : 0).toFixed(2);
-  // vitals
-  setStyle('hp', E.hpb, 'width', (100 * clamp(u.hp / u.maxHp, 0, 1)).toFixed(1) + '%');
-  setText('hpt', E.hpt, Math.ceil(Math.max(0, u.hp)) + ' / ' + u.maxHp);
+  const hp = clamp(u.hp / u.maxHp, 0, 1), low = u.alive && hp < 0.3;
+  setStyle('hurt', E['fx-hurt'], 'opacity', Math.max(HUD.hurtK, low ? 0.27 + 0.1 * Math.sin(G.time * 5) : 0).toFixed(2));
+  setStyle('vape', E['fx-vape'], 'opacity', (u.alive && u.blindT > 0 ? Math.min(1, u.blindT * 2) * 0.7 : 0).toFixed(2));
+  E.hud.classList.toggle('r-low', low);
+  E.hud.classList.toggle('r-dead', !u.alive);
+  E.hud.classList.toggle('r-build', !!IN.build);
+  setStyle('hp', E.hpb, 'transform', 'scaleX(' + hp.toFixed(3) + ')');
+  setText('hpt', E.hpt.firstChild, Math.ceil(Math.max(0, u.hp)));
   setText('money', E.money, quid(G.money[MT]));
   setText('inc', E.income, '+' + (+G.income[MT]).toFixed(1) + '/s');
-  const m = Math.floor(G.time / 60), s = Math.floor(G.time % 60);
+  const overtime = G.time >= GOLDEN_START;
+  const seconds = G.rush ? Math.max(0,Math.ceil(RUSH_LIMIT-G.time)) : overtime ? Math.max(0, Math.ceil(GOLDEN_END - G.time)) : Math.floor(G.time);
+  const m = Math.floor(seconds / 60), s = seconds % 60;
   setText('clock', E.clock, (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s);
-  for (let s = 0; s < 2; s++) {
-    const t = s === 0 ? MT : 1 - MT, hq = G.hq[t], bar = s === 0 ? E.hq0b : E.hq1b;
-    setStyle('hq' + t, bar, 'width', (100 * clamp(hq.hp / hq.maxHp, 0, 1)).toFixed(1) + '%');
+  setText('wave', E.wave, G.rush ? 'Rush' : overtime ? (seconds ? 'Overtime' : 'Tiebreak') : G.wave ? 'Wave ' + G.wave : 'Get ready');
+  E.hud.classList.toggle('r-golden', overtime);
+  const burning = u.burnT > 0 || !!(u.flags & 64);
+  const state = !u.alive ? '' : u.stunT > 0 ? 'Stunned' : u.blindT > 0 ? 'Vape cloud' : burning ? 'Burning' : u.buffs?.stealthT > 0 ? 'Hidden' : '';
+  setText('status', E.state, state);
+  E.state.classList.toggle('stealth', state === 'Hidden');
+  for (let i = 0; i < 2; i++) {
+    const t = i === 0 ? MT : 1 - MT, hq = G.hq[t], bar = i === 0 ? E.hq0b : E.hq1b;
+    const pct = G.rush ? G.held[t] / RUSH_GOAL : clamp(hq.hp / hq.maxHp, 0, 1);
+    setStyle('hq' + i, bar, 'transform', 'scaleX(' + pct.toFixed(3) + ')');
     const open = hqVulnerable(t), bl = G.bleed[t], box = bar.parentNode.parentNode;
-    const st = (open ? 'Shutters up' : 'Shutters down') + (bl ? ' \u00b7 bleeding \u2212' + bl + '/s' : '');
-    setText('hqs' + t, s === 0 ? E.hq0s : E.hq1s, st);
-    const cls = (open ? 'open ' : '') + (bl ? 'bleed' : '');
-    if (HUD.last['hqc' + t] !== cls) { HUD.last['hqc' + t] = cls; box.classList.toggle('open', open); box.classList.toggle('bleed', !!bl); }
+    setText('hqs' + i, i === 0 ? E.hq0s : E.hq1s, G.rush ? (G.zones[1].owner === t ? 'Holding  ' : '') + Math.floor(G.held[t]) + ' / ' + RUSH_GOAL + 's' : (open ? 'Exposed' : 'Shielded') + (bl ? '  −' + bl + '/s' : '') + '   ' + Math.ceil(100 * pct) + '%');
+    box.classList.toggle('open', open || !!bl);
   }
   for (const z of G.zones) {
-    const p = HUD.plates[z.i]; if (!p) continue;
-    const own = z.owner < 0 ? '' : gangOf(z.owner).code, col = z.owner < 0 ? '#8a8f98' : gangOf(z.owner).css;
-    setText('pc' + z.i, p.children[2], own || 'TO LET');
-    setStyle('pcol' + z.i, p, '--c', col);
-    const bar = p.children[3].firstChild;
-    setStyle('pw' + z.i, bar, 'width', (Math.abs(z.prog) * 100).toFixed(0) + '%');
-    setStyle('pbc' + z.i, bar, 'background', z.prog >= 0 ? gangOf(0).css : gangOf(1).css);
-    const st = z.delta !== 0 ? (z.delta > 0 ? 'push0' : 'push1') : (z.p0 > 0 && z.p1 > 0 ? 'fight' : '') + (G.obj[MT] === z.i ? ' goal' : '');
-    if (HUD.last['pst' + z.i] !== st) { HUD.last['pst' + z.i] = st; p.className = 'plate ' + st; }
+    const plate = HUD.plates[z.i], progress = Math.abs(z.prog);
+    setStyle('pcol' + z.i, plate, '--c', z.owner < 0 ? '#c9cbd1' : gangOf(z.owner).css);
+    setStyle('pw' + z.i, plate.lastChild, 'transform', 'scaleX(' + progress.toFixed(2) + ')');
+    setStyle('pbc' + z.i, plate.lastChild, 'background', z.prog >= 0 ? gangOf(0).css : gangOf(1).css);
+    plate.classList.toggle('goal', G.obj[MT] === z.i);
+    plate.classList.toggle('fight', z.p0 > 0 && z.p1 > 0);
   }
-  // abilities
-  const cd = (el, key, left, total, ready) => {
-    setStyle(key + 'h', el.querySelector('.cd'), 'height', (100 * clamp(left / total, 0, 1)).toFixed(0) + '%');
-    setText(key + 't', el.querySelector('em'), left > 0 ? (left < 10 ? left.toFixed(1) : String(Math.ceil(left))) : '');
-    if (HUD.last[key + 'r'] !== ready) { HUD.last[key + 'r'] = ready; el.classList.toggle('ready', ready); }
-  };
-  cd(E.abQ, 'q', Math.max(0, u.cdQ), d.q.cd, u.cdQ <= 0); cd(E.abE, 'e', Math.max(0, u.cdE), d.e.cd, u.cdE <= 0);
-  setStyle('uh', E.abF.querySelector('.cd'), 'height', (100 - u.ult).toFixed(0) + '%');
-  setText('ut', E.abF.querySelector('em'), u.ult >= 100 ? '' : Math.floor(u.ult) + '%');
-  if (HUD.last.ur !== (u.ult >= 100)) { HUD.last.ur = u.ult >= 100; E.abF.classList.toggle('ready', u.ult >= 100); }
-  setText('ammo', E.ammo.children[0], w.mag ? (u.reloadT > 0 ? '…' : String(u.ammo)) : '∞');
-  setText('ammon', E.ammo.children[1], u.reloadT > 0 ? 'reloading' : w.name);
-  // build bar
+  updateSkill(0, u.cdQ, d.q.cd); updateSkill(1, u.cdE, d.e.cd); updateSkill(2, 100 - u.ult, 100);
+  const loading = u.reloadT > 0, ammo = w.mag ? u.ammo / w.mag : 1;
+  E.ammo.classList.toggle('low', !loading && ammo <= 0.25);
+  E.ammo.classList.toggle('reload', loading);
+  setText('ammo', E.mag, w.mag ? u.ammo : '∞');
+  setText('weapon', E.ammo.firstChild, loading ? 'Reloading' : w.name);
+  setStyle('mag', E.magFill, 'transform', 'scaleX(' + clamp(loading ? 1 - u.reloadT / w.reload : ammo, 0, 1).toFixed(2) + ')');
   const n = towerCount(MT);
-  setText('tw', E.towers, n + ' / ' + MAX_TOWERS + ' defences');
+  setText('tw', E.towers, n + ' / ' + MAX_TOWERS);
   HUD.bds.forEach((b, i) => {
-    const t = TOWERS[i], st = (IN.build === t.id ? 'sel ' : '') + (G.money[MT] < t.cost || n >= MAX_TOWERS ? 'poor' : '');
-    if (HUD.last['bd' + i] !== st) { HUD.last['bd' + i] = st; b.className = 'bd ' + st; }
+    const t = TOWERS[i];
+    b.classList.toggle('sel', IN.build === t.id);
+    b.classList.toggle('poor', G.money[MT] < t.cost || n >= MAX_TOWERS);
   });
-  const cc = CAM.aimUnit ? 'hot' : '';
-  if (HUD.last.cross !== cc + IN.build) { HUD.last.cross = cc + IN.build; E.cross.className = cc + (IN.build ? ' build' : ''); }
-  if (!u.alive) setText('deadt', E.dead.children[1], 'Merked by ' + HUD.killer + '. Back on road in ' + Math.max(1, Math.ceil(u.respawnT)) + '…');
+  E.cross.classList.toggle('hot', !!CAM.aimUnit);
+  setStyle('spread', E.cross, '--gap', Math.round(8 + (u.sprinting ? 4 : 0) + Math.min(8, CAM.recoil * 200) - CAM.zoomK * 4) + 'px');
+  if (!u.alive) setText('deadt', E.dead.children[1], 'Merked by ' + HUD.killer + '  /  Back on road in ' + Math.max(1, Math.ceil(u.respawnT)) + 's');
+  updateCapture(u);
 }
 
-// ---- overlay canvas: everything pinned to things in the world
+function updateCapture(u) {
+  const E = HUD.el, sg = sideOf(MT);
+  let msg = '', pct = 0, col = '#fff';
+  if (u.alive) for (const z of G.zones) {
+    if (hyp(u.x - z.x, u.z - z.z) > z.r) continue;
+    const pre = z.i - sg, name = ZONE_NAMES[z.i];
+    if (z.locked && (z.p0 - z.p1) * sg > 0 && ZONE_NAMES[pre]) msg = 'Locked   /   Take ' + ZONE_NAMES[pre] + ' first';
+    else if (z.p0 > 0 && z.p1 > 0 && !z.delta) { msg = 'Contested   /   ' + name; col = '#ffd447'; }
+    else if (z.delta && Math.abs(z.prog) < 1) {
+      const mine = z.delta * sg > 0;
+      pct = z.prog * sg * (mine ? 1 : -1);
+      const status = mine ? (pct < 0 ? 'Clearing' : z.owner === MT ? 'Securing' : 'Taking') : 'Losing';
+      col = gangOf(mine ? MT : 1 - MT).css;
+      if (pct < 0) pct += 1;
+      msg = status + '   /   ' + name + '   ' + Math.floor(pct * 100) + '%';
+    }
+    break;
+  }
+  E.cap.hidden = !msg;
+  if (msg) {
+    setText('cap', E.cap.firstChild, msg);
+    setStyle('capcol', E.cap, '--c', col);
+    setStyle('capfill', E.capBar, 'transform', 'scaleX(' + pct.toFixed(2) + ')');
+  }
+}
+
+// World-space marks. Project into CSS pixels using the latest camera, culling off-screen names.
 function toScreen(x, y, z, w, h) {
   const v = HUD.v.set(x, y, z).project(G.camera);
-  if (v.z > 1 || v.z < -1) return null;
-  return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h];
+  if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.12 || Math.abs(v.y) > 1.1) return null;
+  return [(v.x + 1) * w / 2, (1 - v.y) * h / 2];
+}
+function hudLabel(x, text, px, py, size, color, strong = false) {
+  x.font = (strong ? '400 ' : '700 ') + Math.round(size) + 'px ' +
+    (strong ? 'Anton, Impact, sans-serif' : '"Barlow Condensed", "Arial Narrow", sans-serif');
+  x.lineWidth = clamp(size * 0.17, 2, 4); x.strokeStyle = '#080a0dd9';
+  x.strokeText(text, px, py); x.fillStyle = color; x.fillText(text, px, py);
 }
 function drawOverlay(dt) {
-  const c = HUD.el.overlay, x = HUD.ovx, w = c.width, h = c.height, u = G.player, sc = h / 900;
+  const c = HUD.el.overlay, x = HUD.ovx, w = c.width, h = c.height, u = G.player;
+  const sc = clamp(Math.min(h / 900, w / 1320), 0.76, 1.65);
   x.clearRect(0, 0, w, h);
-  if (!G.running) return;
+  if (!G.running || G.over) return;
+  G.camera.updateMatrixWorld();
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
   for (const e of G.units) {
     if (!e.alive || e.kind === 'hq') continue;
-    const dist = hyp(e.x - CAM.pos.x, e.z - CAM.pos.z); if (dist > 75) continue;
-    const foe = e.team !== u.team;
-    if (foe && e.kind === 'hero' && e.buffs.stealthT > 0 && dist > 9) continue;
-    const p = toScreen(e.x, e.y + e.h + 0.35, e.z, w, h); if (!p) continue;
-    const k = clamp(16 / dist, 0.45, 1.15) * sc, col = gangOf(e.team).css;
-    if (e !== u) {
-      const hurt = e.hp < e.maxHp - 0.5;
-      if (e.kind !== 'minion' || hurt || dist < 26) {
-        const bw = (e.kind === 'hero' ? 78 : e.kind === 'tower' ? 60 : e.big ? 50 : 34) * k, bh = (e.kind === 'hero' ? 9 : 6) * k, bx = p[0] - bw / 2, by = p[1] - bh;
-        x.fillStyle = 'rgba(10,10,12,0.75)'; x.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
-        x.fillStyle = col; x.fillRect(bx, by, bw * clamp(e.hp / e.maxHp, 0, 1), bh);
-        if (e.kind === 'hero') {
-          x.font = Math.round(17 * k) + 'px ' + FONT_D; x.lineWidth = 3 * k; x.strokeStyle = 'rgba(0,0,0,0.85)'; x.strokeText(e.name.toUpperCase(), p[0], by - 11 * k);
-          x.fillStyle = foe ? '#ffffff' : col; x.fillText(e.name.toUpperCase(), p[0], by - 11 * k);
-          if (foe) { x.fillStyle = '#ff4d3d'; x.beginPath(); x.moveTo(p[0] - 6 * k, by - 28 * k); x.lineTo(p[0] + 6 * k, by - 28 * k); x.lineTo(p[0], by - 20 * k); x.fill(); }
+    const hero = e.kind === 'hero', dist = hyp(e.x - CAM.pos.x, e.z - CAM.pos.z);
+    if (dist > (hero ? 68 : 38)) continue;
+    const foe = e.team !== MT, bark = e.barkT > 0 && dist < 27;
+    if (foe && hero && e.buffs.stealthT > 0 && dist > 9) continue;
+    const full = e.hp >= e.maxHp - 0.5, focus = CAM.aimUnit === e;
+    const bar = e !== u && (hero || focus || !full || e.kind === 'tower' || (foe && dist < 20));
+    if (!bar && !bark) continue;
+    const p = toScreen(e.x, e.y + e.h + (hero ? 0.43 : 0.25), e.z, w, h);
+    if (!p || p[1] < 0.12 * h || p[1] > h * 0.95) continue;
+    // Prevent a long row of names visible through buildings.
+    if (hero && foe && !focus && !losClear(CAM.pos.x, CAM.pos.y, CAM.pos.z, e.x, e.y + e.h, e.z)) continue;
+    const k = clamp(24 / dist, 0.67, 1.04) * sc, col = gangOf(e.team).css;
+    if (bar) {
+      const bw = (hero ? 72 : e.kind === 'tower' ? 52 : e.big ? 45 : 26) * k;
+      const bh = Math.max(2, Math.round((hero ? 5 : 3) * k)), bx = Math.round(p[0] - bw / 2), by = Math.round(p[1] - bh);
+      x.globalAlpha = focus ? 1 : clamp(1.22 - dist / 83, 0.48, 1);
+      x.fillStyle = '#080a0de6'; x.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
+      x.fillStyle = col; x.fillRect(bx, by, bw * clamp(e.hp / e.maxHp, 0, 1), bh);
+      if (hero && (dist < 36 || focus)) {
+        hudLabel(x, e.name.toUpperCase(), p[0], by - 12 * k, Math.max(11, 16 * k), '#fff');
+        if (foe) {
+          x.beginPath(); x.moveTo(bx - 12 * k, by - 2 * k); x.lineTo(bx - 5 * k, by - 2 * k);
+          x.lineTo(bx - 8 * k, by + 5 * k); x.fillStyle = '#ff5648'; x.fill();
         }
-        if (e.stunT > 0) { x.font = Math.round(13 * k) + 'px ' + FONT_D; x.fillStyle = '#ffe14d'; x.fillText('STUNNED', p[0], by + bh + 9 * k); }
       }
+      if (e.stunT > 0) hudLabel(x, 'STUNNED', p[0], by + bh + 10 * k, 14 * k, '#ffe14d');
+      x.globalAlpha = 1;
     }
-    if (e.barkT > 0 && dist < 45) {
-      const a = Math.min(1, e.barkT * 2), fs = Math.round((e.kind === 'hero' ? 21 : 15) * Math.max(0.7, k));
-      x.globalAlpha = a; x.font = fs + 'px ' + FONT_M; x.lineWidth = 4; x.strokeStyle = 'rgba(0,0,0,0.9)';
-      const ty = p[1] - (e === u ? 14 : e.kind === 'hero' ? 46 : 20) * k;
-      x.strokeText(e.barkText, p[0], ty); x.fillStyle = '#fffbe6'; x.fillText(e.barkText, p[0], ty); x.globalAlpha = 1;
+    if (bark && (!IN.alt || e === u)) {
+      x.globalAlpha = Math.min(1, e.barkT * 2);
+      hudLabel(x, e.barkText, p[0], p[1] - (e === u ? 12 : hero ? 42 : 18) * k, (hero ? 18 : 15) * sc, '#fff9d7');
+      x.globalAlpha = 1;
     }
   }
-  // floating numbers and quips
   for (let i = G.texts.length - 1; i >= 0; i--) {
-    const t = G.texts[i]; t.t += dt; if (t.t >= t.life) { G.texts.splice(i, 1); continue; }
+    const t = G.texts[i]; t.t += dt;
+    if (t.t >= t.life) { G.texts.splice(i, 1); continue; }
     const p = toScreen(t.x, t.y + t.t * 1.6, t.z, w, h); if (!p) continue;
-    const k = t.t / t.life; x.globalAlpha = k < 0.7 ? 1 : (1 - k) / 0.3;
-    x.font = Math.round(t.size * sc * (1 + Math.max(0, 0.15 - t.t) * 3)) + 'px ' + FONT_D; x.lineWidth = 3.5; x.strokeStyle = 'rgba(0,0,0,0.85)';
-    x.strokeText(t.text, p[0], p[1]); x.fillStyle = t.color; x.fillText(t.text, p[0], p[1]);
+    x.globalAlpha = clamp((1 - t.t / t.life) * 3, 0, 1);
+    hudLabel(x, t.text, p[0], p[1], t.size * sc * (1 + Math.max(0, 0.15 - t.t) * 3), t.color, true);
   }
   x.globalAlpha = 1;
-  // where to go next
-  const o = G.obj[MT]; let ox = 0, oz, label, sub;
-  if (o === 'hq') { oz = sideOf(1 - MT) * (W.hqFrontZ - 2); label = '!'; sub = 'SMASH THEIR ' + gangOf(1 - MT).hqShort.toUpperCase(); }
-  else { oz = G.zones[o].z; label = 'ABC'[o]; sub = G.zones[o].owner === 1 - MT || G.zones[o].prog * sideOf(MT) < 0 ? 'TAKE ' : 'CLAIM '; sub += ZONE_NAMES[o].toUpperCase(); }
-  const dist = hyp(ox - u.x, oz - u.z);
-  if (u.alive && dist > 15) {
-    const v = HUD.v.set(ox, 7, oz).project(G.camera); let sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
-    if (v.z > 1) { sx = w - sx; sy = h - 60; }
-    sx = clamp(sx, 70, w - 70); sy = clamp(sy, 150 * sc, h - 190 * sc);
-    const r = 17 * sc;
-    x.save(); x.translate(sx, sy); x.rotate(Math.PI / 4); x.fillStyle = 'rgba(12,12,14,0.8)'; x.fillRect(-r, -r, r * 2, r * 2); x.strokeStyle = gangOf(MT).css; x.lineWidth = 3; x.strokeRect(-r, -r, r * 2, r * 2); x.restore();
-    x.fillStyle = '#fff'; x.font = Math.round(24 * sc) + 'px ' + FONT_D; x.fillText(label, sx, sy + 1);
-    x.font = Math.round(15 * sc) + 'px ' + FONT_D; x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,0.85)';
-    const tx = sub + '  ' + Math.round(dist) + 'M'; x.strokeText(tx, sx, sy + r * 2.1); x.fillStyle = '#fff'; x.fillText(tx, sx, sy + r * 2.1);
-  }
-  if (u.alive) for (const z of G.zones) {
-    if (hyp(u.x - z.x, u.z - z.z) > z.r) continue;
-    const nm = ZONE_NAMES[z.i].toUpperCase(), pct = Math.round(Math.abs(z.prog) * 100); let msg = '', col = '#ffffff';
-    const sg = sideOf(MT), myP = MT === 0 ? z.p0 : z.p1, thP = MT === 0 ? z.p1 : z.p0, myD = z.delta * sg, pre = z.i - sg;
-    if (z.locked && myP > thP && ZONE_NAMES[pre]) msg = 'LOCKED. TAKE ' + ZONE_NAMES[pre].toUpperCase() + ' FIRST';
-    else if (z.p0 > 0 && z.p1 > 0 && z.delta === 0) { msg = 'CONTESTED. CLEAR THEM OUT'; col = '#ffd447'; }
-    else if (myD > 0) msg = (z.prog * sg < 0 ? 'KICKING THEM OUT OF ' : z.owner === MT ? 'SECURING ' : 'TAKING ') + nm + '  ' + pct + '%';
-    else if (myD < 0) { msg = 'LOSING ' + nm + '  ' + pct + '%'; col = '#ff6a5a'; }
-    if (!msg) break;
-    const bw = 300 * sc, bh = 9 * sc, bx = w / 2 - bw / 2, by = 60 + 118 * sc;
-    x.font = Math.round(21 * sc) + 'px ' + FONT_D; x.lineWidth = 3.5; x.strokeStyle = 'rgba(0,0,0,0.9)'; x.strokeText(msg, w / 2, by - 15 * sc); x.fillStyle = col; x.fillText(msg, w / 2, by - 15 * sc);
-    x.fillStyle = 'rgba(10,10,12,0.8)'; x.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
-    x.fillStyle = z.prog >= 0 ? gangOf(0).css : gangOf(1).css; x.fillRect(bx, by, bw * Math.abs(z.prog), bh);
-    break;
+  if (!u.alive) return;
+  if (G.hurtAt <= G.time && G.time - G.hurtAt < 0.85 && Number.isFinite(G.hurtDir)) {
+    x.save(); x.translate(w * 0.5, h * 0.5); x.rotate(CAM.yaw - G.hurtDir - Math.PI / 2);
+    x.globalAlpha = Math.min(1, (0.85 + G.hurtAt - G.time) * 2);
+    x.beginPath(); x.arc(0, 0, 82 * sc, -0.44, 0.44); x.quadraticCurveTo(74 * sc, 0, 82 * sc * Math.cos(0.44), -82 * sc * Math.sin(0.44));
+    x.fillStyle = '#ff4235'; x.fill(); x.restore();
   }
   if (IN.build && IN.ghost.visible) {
-    const p = toScreen(IN.bx, 3.2, IN.bz, w, h), td = TOWER_BY_ID[IN.build];
-    if (p) { x.font = Math.round(18 * sc) + 'px ' + FONT_D; x.lineWidth = 3.5; x.strokeStyle = 'rgba(0,0,0,0.9)'; const t = IN.bOk ? td.name.toUpperCase() + '  ' + quid(td.cost) + '  ·  CLICK TO PLACE' : IN.bWhy.toUpperCase(); x.strokeText(t, p[0], p[1]); x.fillStyle = IN.bOk ? '#9cff57' : '#ff6a5a'; x.fillText(t, p[0], p[1]); }
+    const td = TOWER_BY_ID[IN.build];
+    const t = IN.bOk ? td.name.toUpperCase() + '   ' + quid(td.cost) + '   /   CLICK TO PLACE' : IN.bWhy.toUpperCase();
+    hudLabel(x, t, w / 2, h * 0.57, 18 * sc, IN.bOk ? '#ddff35' : '#ff8a73');
+    hudLabel(x, 'RIGHT CLICK TO CANCEL', w / 2, h * 0.57 + 22 * sc, 14 * sc, '#fff');
+    return;
   }
+  drawObjective(x, u, w, h, sc);
+}
+
+function drawObjective(x, u, w, h, sc) {
+  const i = G.obj[MT], base = i === 'hq', z = base ? null : G.zones[i];
+  const ox = base ? 0 : z.x, oz = base ? sideOf(1 - MT) * (W.hqFrontZ - 2) : z.z;
+  const dist = hyp(ox - u.x, oz - u.z);
+  if (dist <= (base ? 12 : z.r)) return;
+  const v = HUD.v.set(ox, 6, oz).project(G.camera);
+  const side = Math.sin(CAM.yaw) * (oz - CAM.pos.z) - Math.cos(CAM.yaw) * (ox - CAM.pos.x);
+  const off = v.z > 1 || Math.abs(v.x) > 0.86;
+  const px = off ? (side < 0 ? 0.12 : 0.88) * w : clamp((v.x + 1) * w / 2, w * 0.12, w * 0.88);
+  // Leave the reticle and advancing units visible beneath the objective.
+  const py = off ? h * 0.52 : clamp((1 - v.y) * h / 2, h * 0.29, h * 0.365);
+  const col = gangOf(MT).css;
+  x.save(); x.translate(px, py); x.scale(sc, sc);
+  if (IN.alt || CAM.aimUnit) x.globalAlpha = 0.48;
+  x.save(); x.rotate(Math.PI / 4); x.fillStyle = '#101214df'; x.fillRect(-13, -13, 26, 26);
+  x.strokeStyle = col; x.lineWidth = 2; x.strokeRect(-13, -13, 26, 26); x.restore();
+  hudLabel(x, base ? 'HQ' : 'ABC'[i], 0, 1, base ? 13 : 17, '#fff', true);
+  if (off) {
+    const d = Math.sign(side) || 1;
+    x.beginPath(); x.moveTo(23 * d, -6); x.lineTo(30 * d, 0); x.lineTo(23 * d, 6); x.fillStyle = col; x.fill();
+  }
+  const name = base ? 'HIT THEIR ' + gangOf(1 - MT).hqShort.toUpperCase() : (z.owner === MT ? 'HOLD ' : 'TAKE ') + ZONE_NAMES[i].toUpperCase();
+  const m = Math.round(dist) + 'm';
+  hudLabel(x, IN.alt || CAM.aimUnit || w < 840 ? m : name + '   /   ' + m, 0, 31, 16, '#fff');
+  x.restore();
+}
+
+// Rotate both axes for team 1 so the local end always starts at the foot of the map.
+const mapX = (x) => 70 + x * sideOf(MT) * 1.08;
+const mapZ = (z) => 137.5 + z * sideOf(MT) * 1.08;
+function drawMapBase() {
+  const c = mkCanvas(280, 550), x = c.getContext('2d');
+  x.scale(2, 2);
+  x.fillStyle = '#0b1016'; x.fillRect(0, 0, 140, 275);
+  x.fillStyle = '#232d36'; x.fillRect(9, 4, 122, 267);
+  x.fillStyle = '#1a2128';
+  x.fillRect(63, 0, 14, 275); x.fillRect(0, 131, 140, 13);
+  for (const k of W.colliders) if (k.h > 1 && !k.ghost) {
+    const x0 = mapX(k.minX), z0 = mapZ(k.minZ), dx = mapX(k.maxX) - x0, dz = mapZ(k.maxZ) - z0;
+    x.fillStyle = k.h > 3 ? '#445360' : '#34434e'; x.fillRect(x0, z0, dx, dz);
+    x.strokeStyle = '#10171e'; x.lineWidth = 0.9; x.strokeRect(x0, z0, dx, dz);
+  }
+  x.fillStyle = '#d3f2ff0d';
+  for (let i = 0; i < 275; i += 20) { x.fillRect(0, i, 140, 0.7); x.fillRect(i, 0, 0.7, 275); }
+  x.strokeStyle = '#c5e2f470'; x.setLineDash([3, 4]); x.beginPath(); x.moveTo(70, 16); x.lineTo(70, 260); x.stroke();
+  return c;
 }
 
 function drawMinimap() {
   const x = HUD.mmx, u = G.player; if (!HUD.mapBase) return;
-  x.drawImage(HUD.mapBase, 0, 0);
+  x.setTransform(2, 0, 0, 2, 0, 0);
+  x.drawImage(HUD.mapBase, 0, 0, 140, 275);
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '700 14px "Barlow Condensed",sans-serif';
   for (const z of G.zones) {
-    const cx = mapX(z.x), cy = mapZ(z.z), r = z.r * 1.2;
-    x.fillStyle = z.owner < 0 ? 'rgba(255,255,255,0.12)' : gangOf(z.owner).css + '55'; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.fill();
-    x.strokeStyle = z.owner < 0 ? '#c9c9c9' : gangOf(z.owner).css; x.lineWidth = 1.5; x.stroke();
-    if (Math.abs(z.prog) < 1 && z.prog !== 0) { x.strokeStyle = z.prog > 0 ? gangOf(0).css : gangOf(1).css; x.lineWidth = 3; x.beginPath(); x.arc(cx, cy, r - 3, -Math.PI / 2, -Math.PI / 2 + TAU * Math.abs(z.prog)); x.stroke(); }
+    const cx = mapX(z.x), cy = mapZ(z.z), r = z.r * 1.08;
+    const col = z.owner < 0 ? '#dce2e7' : gangOf(z.owner).css;
+    x.fillStyle = col + '30'; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.fill();
+    x.strokeStyle = col; x.lineWidth = 1.3; x.stroke();
+    if (Math.abs(z.prog) < 1 && z.prog !== 0) {
+      x.strokeStyle = z.prog > 0 ? gangOf(0).css : gangOf(1).css; x.lineWidth = 2.5;
+      x.beginPath(); x.arc(cx, cy, r - 3, -Math.PI / 2, -Math.PI / 2 + TAU * Math.abs(z.prog)); x.stroke();
+    }
+    x.fillStyle = col; x.fillText('ABC'[z.i], cx - 24, cy);
   }
-  for (let t = 0; t < 2; t++) { x.fillStyle = gangOf(t).css; x.fillRect(mapX(-14), mapZ(sideOf(t) * 115.5) - 7, mapX(14) - mapX(-14), 14); }
+  for (let t = 0; t < 2; t++) {
+    const cy = mapZ(sideOf(t) * 115.5);
+    x.fillStyle = gangOf(t).css; x.fillRect(52, cy - 6, 36, 12);
+    x.fillStyle = '#111'; x.font = '800 10px "Barlow Condensed",sans-serif'; x.fillText('HQ', 70, cy + 0.5);
+  }
   for (const e of G.units) {
     if (!e.alive || e.kind === 'hq' || e === u) continue;
-    if (e.kind === 'hero' && e.team !== u.team && e.buffs.stealthT > 0) continue;
+    if (e.kind === 'hero' && e.team !== MT && e.buffs.stealthT > 0) continue;
     const px = mapX(e.x), py = mapZ(e.z); x.fillStyle = gangOf(e.team).css;
-    if (e.kind === 'tower') { x.fillRect(px - 2.5, py - 2.5, 5, 5); x.strokeStyle = '#000'; x.lineWidth = 1; x.strokeRect(px - 2.5, py - 2.5, 5, 5); }
-    else if (e.kind === 'hero') { x.beginPath(); x.arc(px, py, 4, 0, TAU); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 1.2; x.stroke(); }
-    else { x.beginPath(); x.arc(px, py, e.big ? 2.4 : 1.6, 0, TAU); x.fill(); }
+    x.strokeStyle = '#090e14'; x.lineWidth = 1.2;
+    if (e.kind === 'tower') { x.fillRect(px - 3, py - 3, 6, 6); x.strokeRect(px - 3, py - 3, 6, 6); }
+    else {
+      x.beginPath(); x.arc(px, py, e.kind === 'hero' ? 4.6 : e.big ? 3 : 2, 0, TAU); x.fill(); x.stroke();
+      if (e.kind === 'hero') { x.strokeStyle = '#fff'; x.lineWidth = 0.8; x.stroke(); }
+    }
   }
-  for (const v of G.vehicles) { x.fillStyle = '#ff3b30'; x.fillRect(mapX(v.x) - 4, mapZ(v.z) - 2, 8, 4); }
+  for (const v of (NET.role === 'guest' ? NET.veh.values() : G.vehicles)) {
+    x.fillStyle = '#ff5145'; x.fillRect(mapX(v.x) - 6, mapZ(v.z) - 3, 12, 6);
+  }
+  for (const h of (NET.role === 'guest' ? NET.haz.values() : G.hazards)) if (h.model?.userData.takeaway) {
+    const a = mapX(h.model.position.x), b = mapZ(h.model.position.z);
+    x.fillStyle = '#ffc249'; x.fillRect(a - 5, b - 5, 10, 10); x.fillStyle = '#122019';
+    x.fillRect(a - 3, b - 1, 6, 2); x.fillRect(a - 1, b - 3, 2, 6);
+  }
   if (u.alive) {
-    x.save(); x.translate(mapX(u.x), mapZ(u.z)); x.rotate(-CAM.yaw + Math.PI);
-    x.fillStyle = 'rgba(255,255,255,0.14)'; x.beginPath(); x.moveTo(0, 0); x.lineTo(-16, -30); x.lineTo(16, -30); x.fill();
-    x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(0, 2.5); x.lineTo(-5, 5); x.closePath(); x.fill(); x.stroke();
+    x.save(); x.translate(mapX(u.x), mapZ(u.z)); x.rotate(-CAM.yaw + (MT === 0 ? Math.PI : 0));
+    x.fillStyle = '#ffffff30'; x.beginPath(); x.moveTo(0, 0); x.lineTo(-16, -30); x.lineTo(16, -30); x.fill();
+    x.fillStyle = '#fff'; x.strokeStyle = '#06070a'; x.lineWidth = 1.6;
+    x.beginPath(); x.moveTo(0, -9); x.lineTo(6, 6); x.lineTo(0, 3); x.lineTo(-6, 6); x.closePath(); x.fill(); x.stroke();
     x.restore();
   }
 }

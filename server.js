@@ -9,18 +9,37 @@ const PORT = process.env.PORT || 3000;
 const PAGE = path.join(__dirname, 'public', 'index.html');
 const MAX_PLAYERS = 8;
 
+// Build an exact list once at startup. No request path is passed to the filesystem.
+const { gzipSync } = require('zlib');
+const files = new Map();
+function cache(url, file, type) {
+  const data = fs.readFileSync(file);
+  const zipped = /^(text|application)/.test(type) ? gzipSync(data, { level: 7 }) : null;
+  const etag = '"' + require('crypto').createHash('sha256').update(data).digest('hex').slice(0, 18) + '"';
+  files.set(url, { data, zipped, type, etag });
+}
+cache('/', PAGE, 'text/html; charset=utf-8');
+files.set('/index.html', files.get('/'));
+const types = { '.webp':'image/webp', '.woff2':'font/woff2', '.js':'application/javascript', '.txt':'text/plain; charset=utf-8' };
+const assets = path.join(__dirname, 'public', 'assets');
+for (const name of fs.readdirSync(assets)) {
+  const mime = types[path.extname(name)];
+  if (mime) cache('/assets/' + name, path.join(assets, name), mime);
+}
 const server = http.createServer((req, res) => {
   const url = (req.url || '/').split('?')[0];
   if (url === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
-  if (url === '/' || url === '/index.html') {
-    fs.readFile(PAGE, (err, data) => {
-      if (err) { res.writeHead(500); res.end('Game page missing'); return; }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-      res.end(data);
-    });
-    return;
-  }
-  res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found');
+  const file = files.get(url);
+  if (!file) { res.writeHead(404); res.end('Not found'); return; }
+  const zip = file.zipped && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  const data = zip ? file.zipped : file.data;
+  res.setHeader('Cache-Control', url.startsWith('/assets/') ? 'public, max-age=0, must-revalidate' : 'no-cache');
+  res.setHeader('ETag', file.etag);
+  res.setHeader('Vary', 'Accept-Encoding');
+  if (req.headers['if-none-match'] === file.etag) { res.writeHead(304); res.end(); return; }
+  if (zip) res.setHeader('Content-Encoding','gzip');
+  res.writeHead(200, { 'Content-Type':file.type, 'Content-Length':data.length });
+  res.end(req.method === 'HEAD' ? undefined : data);
 });
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1 << 20 });

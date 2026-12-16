@@ -6,7 +6,7 @@
 // ============================================================================
 const NET = {
   role: null, inMatch: false, ws: null, pid: 0, room: '', name: '',
-  players: [], cfg: { gangs: ['mandem', 'firm'], diff: 'proper' }, myTeam: 0, myHero: 'mealdeal',
+  players: [], cfg: { rush:false, gangs: ['mandem', 'firm'], diff: 'proper' }, myTeam: 0, myHero: 'mealdeal',
   ev: [], sendT: 0, inT: 0, myUid: 0, proxies: new Map(), projs: new Map(), haz: new Map(), veh: new Map(),
   cnt: { q: 0, e: 0, f: 0, r: 0, t: 0 }, fire: false, lastSnapAt: 0, roster: [],
 };
@@ -31,14 +31,14 @@ const FX_CODES = { fb: () => fxBurst, fs: () => fxSmoke, fr: () => fxRing, fo: (
 function viewEv(type, ...a) { applyView(type, a); if (netLive()) NET.ev.push(['v', type, ...a]); }
 function ntag(uid, name, team) {
   const col = team >= 0 && G.gangs[team] ? gangOf(team).css : '#fff';
-  return '<b style="color:' + col + '">' + (uid && uid === myUid() ? 'You' : (name || '<i>The street</i>')) + '</b>';
+  return '<b style="color:' + col + '">' + (uid && uid === myUid() ? 'You' : (name ? escapeHtml(name) : '<i>The street</i>')) + '</b>';
 }
 function applyView(type, a) {
   const me = myUid(), mine = gangOf(MT), theirs = gangOf(1 - MT);
   switch (type) {
     case 'hint': if (a[0] === me) hudHint(a[1]); break;
     case 'dmg': if (a[0] === me) { hudHitmarker(false); RAW.floatText(a[1], a[2], a[3], String(a[4]), a[5] ? '#ffd447' : '#ffffff', a[5] ? 20 : 15, 0.7); } break;
-    case 'hurt': if (a[0] === me) { hudHurt(a[1]); G.shake = Math.min(1, G.shake + a[1] / 120); sfx('hurt', clamp(a[1] / 60, 0.3, 1)); } break;
+    case 'hurt': if (a[0] === me) { if (Number.isFinite(a[2])) { G.hurtDir=a[2]; G.hurtAt=G.time; } hudHurt(a[1]); G.shake = Math.min(1, G.shake + a[1] / 120); sfx('hurt', clamp(a[1] / 60, 0.3, 1)); } break;
     case 'bounty': if (a[0] === me) RAW.floatText(a[1], a[2], a[3], '+' + quid(a[4]), '#9cff57', 17, 1.1); break;
     case 'hqwarn': if (a[0] === MT) { hudBanner('THEY’RE AT YOUR ' + mine.hqShort.toUpperCase(), 'Sort it out.', '#ff5a4d'); sfx('lost'); } break;
     case 'towerdead': hudFeed(ntag(a[0], a[1], a[2]) + ' flattened ' + (a[4] === MT ? 'your ' : 'their ') + '<b>' + a[3] + '</b>'); break;
@@ -96,13 +96,13 @@ function netConnect(first) {
   let ws;
   try { ws = new WebSocket(netUrl()); } catch (e) { netStatus('Could not reach the game server. Online play only works on the hosted version.'); return; }
   NET.ws = ws;
-  ws.onopen = () => { netStatus(''); ws.send(JSON.stringify(first)); };
-  ws.onmessage = (m) => { let d; try { d = JSON.parse(m.data); } catch (e) { return; } netOnServer(d); };
-  ws.onerror = () => { netStatus('Could not reach the game server. Online play only works on the hosted version.'); };
+  ws.onopen = () => { if(ws!==NET.ws)return; netStatus(''); ws.send(JSON.stringify(first)); };
+  ws.onmessage = (m) => { if (ws !== NET.ws) return; let d; try { d = JSON.parse(m.data); } catch (e) { return; } netOnServer(d); };
+  ws.onerror = () => { if(ws!==NET.ws)return; netStatus('Could not reach the game server. Online play only works on the hosted version.'); };
   ws.onclose = () => {
     if (NET.ws !== ws) return;
     const was = NET.role; NET.ws = null; NET.role = null; NET.inMatch = false;
-    if (was) { show('#lobby', false); if (APP.state === 'game') toMenu(); netStatus('Disconnected from the room.'); }
+    if (was) { show('#lobby', false); toMenu(); menuPanel('mp'); netStatus('Disconnected from the room.'); }
   };
 }
 function netSend(o) { if (NET.ws && NET.ws.readyState === 1) NET.ws.send(JSON.stringify(o)); }
@@ -120,10 +120,10 @@ function netOnServer(d) {
     case 'created':
       NET.role = 'host'; NET.pid = d.pid; NET.room = d.code;
       NET.players = [{ pid: d.pid, name: NET.name, team: 0, hero: NET.myHero }];
-      NET.myTeam = 0; showLobby(); hostBroadcastLobby(); break;
-    case 'joined': NET.role = 'guest'; NET.pid = d.pid; NET.room = d.code; showLobby(); break;
+      NET.myTeam = 0; NET.cfg.gangs = [APP.sel.gang, APP.sel.opp==='random'?Object.keys(GANGS).find(k=>k!==APP.sel.gang):APP.sel.opp]; NET.cfg.diff=APP.sel.diff; NET.cfg.rush=false; showLobby(); hostBroadcastLobby(); break;
+    case 'joined': NET.role = 'guest'; NET.players = []; NET.pid = d.pid; NET.room = d.code; showLobby(); break;
     case 'error': netStatus(d.msg); netLeave(); break;
-    case 'closed': netLeave(); if (APP.state === 'game') toMenu(); netStatus('The host left, so the room has closed.'); break;
+    case 'closed': netLeave(); toMenu(); menuPanel('mp'); netStatus('The host left, so the room has closed.'); break;
     case 'peer_join': if (NET.role === 'host') hostPeerJoin(d.pid, d.name); break;
     case 'peer_leave': if (NET.role === 'host') hostPeerLeave(d.pid); break;
     case 'msg': if (NET.role === 'host') hostOnMsg(d.from, d.d); else guestOnMsg(d.d); break;
@@ -158,6 +158,11 @@ function renderLobby() {
       '<button type="button" class="chip' + (c.gangs[t] === g.id ? ' on' : '') + '" data-gang="' + t + ':' + g.id + '"' + (c.gangs[1 - t] === g.id ? ' disabled' : '') + '><i style="background:' + g.css + '"></i>' + g.code + '</button>').join('');
     $('#lb-diff').innerHTML = Object.values(DIFFS).map((d) => '<button type="button" class="chip' + (c.diff === d.id ? ' on' : '') + '" data-diff="' + d.id + '">' + d.name + '</button>').join('');
   }
+  $('#lb-rules').textContent = c.rush ? 'Junction Rush / Hold B for 30 seconds in total' : 'Turf War / Shut down the rival shop';
+  for (const b of $$('#lb-mode button')) {
+    const on = !!c.rush === (b.dataset.mode==='rush');
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  }
   $('#lb-start').hidden = !host;
   $('#lb-wait').textContent = host ? (NET.players.length < 2 ? 'Waiting for your mates to join. You can start on your own too.' : NET.players.length + ' of you in the room.')
     : (NET.matchOn ? 'A match is already going. You’ll be in the next one.' : 'Waiting for the host to start…');
@@ -182,6 +187,7 @@ function bindLobby() {
     if (b.dataset.hero) pick2 = { team: NET.myTeam, hero: b.dataset.hero };
     if (pick2) { if (NET.role === 'host') { hostSetPick(NET.pid, pick2); } else { NET.myTeam = pick2.team; NET.myHero = pick2.hero; toHost({ k: 'pick', ...pick2 }); } return; }
     if (b.dataset.gang && NET.role === 'host') { const [t, g] = b.dataset.gang.split(':'); NET.cfg.gangs[+t] = g; hostBroadcastLobby(); return; }
+    if (b.dataset.mode && NET.role === 'host') { NET.cfg.rush = b.dataset.mode === 'rush'; hostBroadcastLobby(); }
     if (b.dataset.diff && NET.role === 'host') { NET.cfg.diff = b.dataset.diff; hostBroadcastLobby(); }
   });
   const q = new URLSearchParams(location.search).get('room');
@@ -216,7 +222,7 @@ function hostPeerLeave(pid) {
 function hostSetPick(pid, d) {
   const p = NET.players.find((x) => x.pid === pid); if (!p) return;
   if (d.team === 0 || d.team === 1) p.team = d.team;
-  if (HEROES[d.hero]) p.hero = d.hero;
+  if (Object.hasOwn(HEROES,d.hero)) p.hero = d.hero;
   hostBroadcastLobby();
 }
 function hostOnMsg(from, d) {
@@ -224,21 +230,23 @@ function hostOnMsg(from, d) {
   if (d.k === 'pick') { if (!NET.inMatch) hostSetPick(from, d); return; }
   if (!NET.inMatch) return;
   const u = G.heroes.find((h) => h.pid === from && h.remote); if (!u) return;
-  if (d.k === 'in') u.netIn = d;
+  if (d.k === 'in' && Array.isArray(d.c) && d.c.length===5 && d.c.every(Number.isFinite)
+      && [d.x,d.y,d.z,d.vy,d.w,d.p,d.ax,d.ay,d.az].every(Number.isFinite)) u.netIn = d;
   else if (d.k === 'build') hostRemoteBuild(u, d);
 }
 function hostStart() {
   if (NET.role !== 'host') return;
   const c = NET.cfg;
   for (const p of NET.players) p.late = false;
-  startMatch({ gangs: c.gangs, diff: c.diff, players: NET.players });
+  startMatch({ rush:c.rush, gangs: c.gangs, diff: c.diff, players: NET.players });
   NET.inMatch = true; NET.ev = [];
   const roster = G.heroes.map((h) => ({ uid: h.id, hero: h.def.id, team: h.team, name: h.name, pid: h.pid || 0, x: r2(h.x), z: r2(h.z) }));
   toAll({ k: 'start', cfg: c, roster, players: NET.players });
   hostBroadcastLobby();
 }
 function hostRemoteBuild(u, d) {
-  const td = TOWER_BY_ID[d.id]; if (!td || !u.alive) return;
+  if (!Object.hasOwn(TOWER_BY_ID, d.id) || !Number.isFinite(d.x) || !Number.isFinite(d.z) || !u.alive) return;
+  const td = TOWER_BY_ID[d.id];
   const why = G.money[u.team] < td.cost ? 'Not enough P’s' : towerCount(u.team) >= MAX_TOWERS ? 'Max ' + MAX_TOWERS + ' defences' : hyp(d.x - u.x, d.z - u.z) > 17 ? 'Too far away' : buildBlocker(u.team, d.x, d.z);
   if (why) { viewEv('hint', u.id, why); viewEv('snd', u.id, 'nope'); return; }
   G.money[u.team] -= td.cost; const t = spawnTower(u.team, td.id, d.x, d.z, u.id); t.yaw = u.yaw;
@@ -274,7 +282,7 @@ function unitFlags(u) {
 }
 function netHostTick(dt) {
   NET.sendT -= dt; if (NET.sendT > 0) return;
-  NET.sendT = 1 / 15;
+  NET.sendT = Math.max(0, NET.sendT + 1 / 15);
   const H = [], U = [], P = [], Hz = [], V = [];
   for (const u of G.units) {
     if (u.kind === 'hq') continue;
@@ -282,7 +290,7 @@ function netHostTick(dt) {
       const s = u.stats;
       H.push({ i: u.id, x: r2(u.x), y: r2(u.y), z: r2(u.z), w: r2(u.yaw), p: r2(u.aimPitch || 0), hp: Math.ceil(u.hp), al: u.alive ? 1 : 0, f: unitFlags(u),
         q: r1(Math.max(0, u.cdQ)), e: r1(Math.max(0, u.cdE)), u: Math.floor(u.ult), a: u.ammo, rl: r1(Math.max(0, u.reloadT)), rs: r1(Math.max(0, u.respawnT)),
-        sm: r2(speedMul(u)), fo: (u.forceT > 0 || u.dash) ? 1 : 0, s: [s.kills, s.deaths, s.youts, Math.round(s.dmg), s.built, s.caps] });
+        bl: r1(Math.max(0, u.blindT)), sm: r2(speedMul(u)), fo: (u.forceT > 0 || u.dash) ? 1 : 0, s: [s.kills, s.deaths, s.youts, Math.round(s.dmg), s.built, s.caps] });
       continue;
     }
     if (!u.alive) continue;
@@ -292,7 +300,7 @@ function netHostTick(dt) {
   for (const p of G.projs) P.push([p.id, p.kind, r2(p.x), r2(p.y), r2(p.z), r2(p.vx), r2(p.vy), r2(p.vz), p.g || 0, p.color || 0]);
   for (const h of G.hazards) Hz.push([h.id, r2(h.x), r2(h.z), h.r, h.color, h.alpha, h.mtype || '', r2(h.myaw || 0)]);
   for (const v of G.vehicles) V.push([v.id, v.vtype || 'bus', r2(v.x), r2(v.z), v.dx, v.dz, v.speed]);
-  toAll({ k: 's', t: r1(G.time), m: G.money.map(Math.floor), n: G.income.map(r1), b: G.bleed.slice(), hq: G.hq.map((h) => Math.ceil(h.hp)), wv: G.wave, o: G.obj,
+  toAll({ k: 's', held:G.rush ? G.held.map(r2) : undefined, bt:r1(G.busT), bd:G.busDir, t: r1(G.time), m: G.money.map(Math.floor), n: G.income.map(r1), b: G.bleed.slice(), hq: G.hq.map((h) => Math.ceil(h.hp)), wv: G.wave, o: G.obj,
     z: G.zones.map((z) => [z.owner, Math.round(z.prog * 1000) / 1000, z.p0, z.p1, z.delta, z.locked ? 1 : 0]), H, U, P, Hz, V, e: NET.ev });
   NET.ev = [];
 }
@@ -340,15 +348,17 @@ function guestStart(d) {
   show('#lobby', false); guestClear();
   const me = d.roster.find((r) => r.pid === NET.pid);
   if (!me) { NET.matchOn = true; renderLobby(); return; } // joined too late for this one
-  NET.inMatch = true; NET.myUid = me.uid; NET.cnt = { q: 0, e: 0, f: 0, r: 0, t: 0 };
-  startMatch({ gangs: d.cfg.gangs, diff: d.cfg.diff, guest: true, roster: d.roster, myUid: me.uid });
+  NET.lastSnapAt=0; NET.inT=0; NET.inMatch = true; NET.myUid = me.uid; NET.cnt = { q: 0, e: 0, f: 0, r: 0, t: 0 };
+  startMatch({ rush:d.cfg.rush, gangs: d.cfg.gangs, diff: d.cfg.diff, guest: true, roster: d.roster, myUid: me.uid });
 }
 function guestSnap(s) {
   NET.lastSnapAt = performance.now();
-  G.time = s.t; G.money = s.m; G.income = s.n; G.bleed = s.b; G.wave = s.wv; G.obj = s.o;
+  if (s.held) G.held = s.held;
+  G.time = s.t; G.busT = s.bt; G.busDir = s.bd; G.money = s.m; G.income = s.n; G.bleed = s.b; G.wave = s.wv; G.obj = s.o;
   G.hq[0].hp = s.hq[0]; G.hq[1].hp = s.hq[1];
   s.z.forEach((a, i) => {
     const z = G.zones[i], prev = z.owner;
+    z.showdown = i === 1 && G.time >= GOLDEN_START;
     z.owner = a[0]; z.prog = a[1]; z.p0 = a[2]; z.p1 = a[3]; z.delta = a[4]; z.locked = !!a[5];
     if (z.owner !== prev) paintZone(z);
     paintFill(z);
@@ -359,11 +369,12 @@ function guestSnap(s) {
     seen.add(h.i);
     const was = p.alive;
     p.tx = h.x; p.ty = h.y; p.tz = h.z; p.tyaw = h.w; p.aimPitch = h.p; p.hp = h.hp; p.alive = !!h.al; p.flags = h.f;
-    p.cdQ = h.q; p.cdE = h.e; p.ult = h.u; p.ammo = h.a; p.reloadT = h.rl; p.respawnT = h.rs; p.netSm = h.sm; p.forced = !!h.fo;
+    if(p===G.player && was && h.a < p.ammo) shotImpulse(p);
+    p.cdQ = h.q; p.cdE = h.e; p.ult = h.u; p.ammo = h.a; p.reloadT = h.rl; p.respawnT = h.rs; p.blindT = h.bl || 0; p.netSm = h.sm; p.forced = !!h.fo;
     p.stunT = h.f & 2 ? 0.2 : 0; p.buffs.stealthT = h.f & 4 ? 1 : 0;
     const st = p.stats; [st.kills, st.deaths, st.youts, st.dmg, st.built, st.caps] = h.s;
     if (p === G.player) {
-      if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; p.vy = 0; hudDead(false); CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = 0.05; }
+      if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; p.vy = 0; hudDead(false); CAM.yaw = MT === 0 ? Math.PI : 0; CAM.pitch = -0.045; }
     } else if (!was && p.alive) { p.x = h.x; p.y = h.y; p.z = h.z; }
     p.mesh.visible = p.alive;
   }
@@ -394,7 +405,7 @@ function guestSnap(s) {
       const m = new THREE.Mesh(GEO.disc, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, depthWrite: false }));
       m.rotation.x = -Math.PI / 2; m.scale.setScalar(r); m.position.set(x, 0.1, z); G.scene.add(m);
       h = { disc: m, alpha, t: 0, model: null };
-      if (mtype === 'speaker') h.model = speakerModel(color); else if (mtype === 'urn') h.model = urnModel();
+      if (mtype === 'speaker') h.model = speakerModel(color); else if (mtype === 'urn') h.model = urnModel(); else if (mtype === 'drop') h.model = takeawayDrop();
       if (h.model) { h.model.position.set(x, 0, z); h.model.rotation.y = myaw; G.scene.add(h.model); }
       NET.haz.set(id, h);
     }

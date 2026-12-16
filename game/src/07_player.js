@@ -1,10 +1,30 @@
 // ============================================================================
 // 07 PLAYER: input, third-person camera, aiming, placing defences
 // ============================================================================
-const CAM = { yaw: Math.PI, pitch: 0.06, dist: 4.9, cur: 4.9, zoomK: 0, wobble: 0, sens: 1, recoil: 0,
-  pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), aim: { dx: 0, dy: 0, dz: -1, px: 0, py: 1, pz: 0 }, aimUnit: null, menuT: 0 };
+const CAM = { yaw: Math.PI, pitch: -0.045, dist: 4.1, cur: 4.1, zoomK: 0, wobble: 0, sens: 1, recoil: 0,
+  shoulder: 1, side: 1, lean: 0, stride: 0, bob: 0, landing: 0, tracked: null, sprintK: 0,
+  pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), aim: { dx: 0, dy: 0, dz: -1, px: 0, py: 1, pz: 0 }, aimUnit: null };
 const IN = { keys: Object.create(null), fire: false, alt: false, locked: false, fallback: false, mx: 0.5, build: null, bx: 0, bz: 0, bOk: false, bWhy: '', ghost: null, tauntT: 0 };
 
+// Input edges are kept briefly so taps between frames and just before landing work.
+function resetPlayerInput() {
+  for (const key in IN.keys) IN.keys[key] = false;
+  IN.fire = IN.alt = NET.fire = false; IN.mx = 0.5;
+  IN.jumpBuffer = IN.tap = IN.grace = 0;
+}
+function resetPlayerView() {
+  resetPlayerInput();
+  CAM.tracked = null; CAM.aimUnit = null;
+  CAM.zoomK = CAM.sprintK = CAM.recoil = CAM.bob = CAM.landing = CAM.lean = CAM.wobble = CAM.stride = 0;
+  CAM.side = CAM.shoulder = 1;
+  IN.tauntT = 0; G.hurtDir = null; G.hurtAt = -10; G.shake = 0;
+  if (FX.street) {
+    FX.street.lane.visible = false; FX.street.ground.finish(0); FX.street.trails.finish(0);
+  }
+  for (const p of [FX.smoke, FX.sparks]) if (p) {
+    p.life.fill(0); p.size.fill(0); p.used = p.i = 0; p.pts.visible = false;
+  }
+}
 function requestLock() {
   try { const p = G.renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => { IN.fallback = true; }); }
   catch (e) { IN.fallback = true; }
@@ -12,17 +32,26 @@ function requestLock() {
 function bindInput() {
   const canvas = G.renderer.domElement;
   window.addEventListener('keydown', (e) => {
-    const live = G.running && !G.over;
-    if (live && ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (!G.running || G.over || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    if ($('#options:not([hidden]), #guide:not([hidden])')) return;
+    if (!e.repeat && (e.code === 'KeyP' || (e.code === 'Escape' && !IN.locked))) {
+      if (e.code === 'Escape' && IN.build && !G.paused) { setBuild(null); return; }
+      setPaused(!G.paused); return;
+    }
+    if (G.paused) return;
+    if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     IN.keys[e.code] = true;
-    if (!live) return;
-    if (e.code === 'KeyP' || (e.code === 'Escape' && !IN.locked)) { if (e.code === 'Escape' && IN.build) { setBuild(null); return; } setPaused(!G.paused); return; }
-    if (G.paused) return;
     const u = G.player;
-    if (e.code === 'KeyM') { AU.musicOn = !AU.musicOn; hudHint(AU.musicOn ? 'Tunes on' : 'Tunes off'); return; }
+    if (e.code === 'KeyM') {
+      APP.set.music = AU.musicOn = !AU.musicOn; saveSettings();
+      const music = $('#set-music'); if (music) music.checked = AU.musicOn;
+      hudHint(AU.musicOn ? 'Tunes on' : 'Tunes off'); return;
+    }
     if (!u.alive) return;
     switch (e.code) {
+      case 'Space': IN.jumpBuffer = 0.14; break;
+      case 'KeyC': CAM.shoulder *= -1; break;
       case 'KeyQ': if (!playerCast('q')) sfx('nope', 0.6); break;
       case 'KeyE': if (!playerCast('e')) sfx('nope', 0.6); break;
       case 'KeyF': case 'KeyX': if (!playerCast('ult')) sfx('nope', 0.6); break;
@@ -32,13 +61,13 @@ function bindInput() {
     }
   });
   window.addEventListener('keyup', (e) => { IN.keys[e.code] = false; });
-  window.addEventListener('blur', () => { for (const k in IN.keys) IN.keys[k] = false; IN.fire = IN.alt = false; });
+  window.addEventListener('blur', resetPlayerInput);
   document.addEventListener('mousedown', (e) => {
-    if (!G.running || G.paused || G.over) return;
+    if (!G.running || G.paused || G.over || !G.player.alive) return;
     if (e.target.closest && e.target.closest('button, a, .panel')) return;
     auInit();
     if (!IN.locked) { requestLock(); if (!IN.fallback) return; } // keep asking for the mouse; if it is refused, play on without it
-    if (e.button === 0) { if (IN.build) placeBuild(); else IN.fire = true; }
+    if (e.button === 0) { if (IN.build) placeBuild(); else { IN.fire = true; IN.tap = 0.085; } }
     else if (e.button === 2) { if (IN.build) setBuild(null); else IN.alt = true; }
   });
   window.addEventListener('mouseup', (e) => { if (e.button === 0) IN.fire = false; if (e.button === 2) IN.alt = false; });
@@ -58,12 +87,27 @@ function bindInput() {
     if (!IN.fallback || !IN.warned) hudHint('Mouse capture is blocked here. Move the mouse to look; push it to the screen edge (or use the arrow keys) to keep turning.', 6);
     IN.fallback = true; IN.warned = true;
   });
-  // build ghost
-  const gm = new THREE.MeshBasicMaterial({ color: 0x7dff6b, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+  // Scanned outline of the actual defence. Reuse the preview between placements.
+  const gm = new THREE.MeshBasicMaterial({ color: 0x7dff6b, transparent: true, opacity: 0.34, depthWrite: false });
   const ring = new THREE.Mesh(GEO.ring, gm); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.1;
   const foot = new THREE.Mesh(GEO.disc, gm); foot.rotation.x = -Math.PI / 2; foot.position.y = 0.11; foot.scale.setScalar(1.15);
-  const body = new THREE.Mesh(GEO.box, gm); body.scale.set(1.2, 2, 1.2); body.position.y = 1;
-  IN.ghost = grp(ring, foot, body); IN.ghost.userData = { ring, mat: gm }; IN.ghost.visible = false; G.scene.add(IN.ghost);
+  const holo = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { tint: { value: gm.color }, clock: { value: 0 } },
+    vertexShader: `varying float h; varying float rim;
+      void main() {
+        vec4 p = modelViewMatrix * vec4(position, 1.);
+        h = (modelMatrix * vec4(position,1.)).y;
+        rim = 1. - abs(dot(normalize(normalMatrix * normal), normalize(p.xyz)));
+        gl_Position = projectionMatrix*p;
+      }`,
+    fragmentShader: `uniform vec3 tint; uniform float clock; varying float h; varying float rim;
+      void main() {
+        float scan = pow(max(0.,cos(h * 42. - clock * 5.)),3.);
+        gl_FragColor = vec4(tint, .16 + .52*rim*rim + .15*scan);
+      }`
+  });
+  IN.ghost = grp(ring, foot); IN.ghost.userData = { ring, mat: gm, holo, models: {} }; IN.ghost.visible = false; G.scene.add(IN.ghost);
 }
 function playerCast(slot) {
   const u = G.player;
@@ -72,7 +116,18 @@ function playerCast(slot) {
   if (ready && u.stunT <= 0) NET.cnt[slot === 'ult' ? 'f' : slot]++;
   return ready;
 }
-function setBuild(id) { IN.build = id; IN.fire = false; if (!id) IN.ghost.visible = false; else sfx('click'); }
+function setBuild(id) {
+  IN.build = id; IN.tap = 0; IN.fire = IN.alt = false; IN.bOk = false;
+  const g = IN.ghost, gd = g.userData;
+  if (gd.preview) gd.preview.visible = false;
+  if (!id) { g.visible = false; return; }
+  if (!gd.models[id]) {
+    const mesh = makeTowerModel(id, 0xffffff);
+    mesh.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.material = gd.holo; } });
+    gd.models[id] = mesh; g.add(mesh);
+  }
+  gd.preview = gd.models[id]; gd.preview.visible = true; updateBuild(); sfx('click');
+}
 function updateBuild() {
   if (!IN.build || !G.player.alive) { IN.ghost.visible = false; return; }
   const u = G.player, td = TOWER_BY_ID[IN.build];
@@ -82,8 +137,11 @@ function updateBuild() {
   IN.bWhy = G.money[MT] < td.cost ? 'Not enough P’s' : towerCount(MT) >= MAX_TOWERS ? 'Max ' + MAX_TOWERS + ' defences' : buildBlocker(MT, x, z);
   IN.bOk = !IN.bWhy;
   const g = IN.ghost; g.visible = true; g.position.set(x, 0, z); g.userData.ring.scale.setScalar(td.range); g.userData.mat.color.setHex(IN.bOk ? 0x7dff6b : 0xff4d3d);
+  g.userData.preview.rotation.y = CAM.yaw; g.userData.holo.uniforms.clock.value = G.time;
 }
 function placeBuild() {
+  if (!G.player.alive || !IN.build || G.paused || G.over) return;
+  updateBuild();
   const td = TOWER_BY_ID[IN.build];
   if (!IN.bOk) { sfx('nope'); hudHint(IN.bWhy); return; }
   if (NET.role === 'guest') { toHost({ k: 'build', id: td.id, x: r2(IN.bx), z: r2(IN.bz) }); }
@@ -96,80 +154,121 @@ function placeBuild() {
 }
 
 function updatePlayer(dt) {
-  const u = G.player; IN.tauntT -= dt;
-  if (!u.alive) { if (NET.role === 'guest') NET.fire = false; return; }
+  const u = G.player, K = IN.keys, guest = NET.role === 'guest';
+  if (CAM.tracked !== u) {
+    CAM.tracked = u; CAM.zoomK = CAM.recoil = CAM.sprintK = CAM.bob = CAM.landing = CAM.lean = 0;
+    CAM.side = CAM.shoulder; G.hurtAt = -10; IN.tauntT = 0;
+    updateCamera(0);
+  }
+  IN.tauntT -= dt;
+  if (guest) NET.fire = false;
+  if (!u.alive) {
+    if (IN.build) setBuild(null);
+    IN.jumpBuffer = IN.grace = IN.tap = 0; IN.fire = IN.alt = false; u.sprinting = false;
+    return;
+  }
   if (G.auto) { updateBot(u, dt); CAM.yaw = angLerp(CAM.yaw, u.yaw, Math.min(1, dt * 4)); return; }
-  const K = IN.keys;
   if (G.paused) { u.vx = u.vz = 0; return; }
+  if (K.ArrowLeft) CAM.yaw += dt * 2.4; if (K.ArrowRight) CAM.yaw -= dt * 2.4;
+  if (K.ArrowUp) CAM.pitch = Math.min(1.05, CAM.pitch + dt * 1.4);
+  if (K.ArrowDown) CAM.pitch = Math.max(-1.15, CAM.pitch - dt * 1.4);
+  if (IN.fallback && !IN.locked) {
+    if (IN.mx < 0.1) CAM.yaw += dt * 2.6 * (0.1 - IN.mx) / 0.1;
+    else if (IN.mx > 0.9) CAM.yaw -= dt * 2.6 * (IN.mx - 0.9) / 0.1;
+  }
+  if (u.stunT > 0) { u.vx *= Math.exp(-14 * dt); u.vz *= Math.exp(-14 * dt); u.sprinting = u.alwaysAim = false; IN.tap = IN.jumpBuffer = 0; return; }
+  if (u.dash || u.forced) { u.sprinting = false; IN.tap = IN.jumpBuffer = 0; return; }
   u.yaw = CAM.yaw; u.aimPitch = CAM.pitch;
-  if (NET.role === 'guest') NET.fire = false;
-  if (u.stunT > 0) { u.vx *= 0.8; u.vz *= 0.8; u.alwaysAim = false; return; }
-  if (u.dash || u.forced) return;
   const f = (K.KeyW ? 1 : 0) - (K.KeyS ? 1 : 0), r = (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0);
-  const fx = Math.sin(CAM.yaw), fz = Math.cos(CAM.yaw), rx = -fz, rz = fx;
-  let mx = fx * f + rx * r, mz = fz * f + rz * r; const m = hyp(mx, mz);
-  const firing = IN.fire && !IN.build;
-  const sprint = (K.ShiftLeft || K.ShiftRight) && f > 0 && !firing && CAM.zoomK < 0.3 && m > 0;
-  const sp = u.speed * (NET.role === 'guest' ? u.netSm : speedMul(u)) * (sprint ? 1.42 : 1) * (1 - CAM.zoomK * 0.35);
+  const fx = Math.sin(CAM.yaw), fz = Math.cos(CAM.yaw);
+  let mx = fx * f - fz * r, mz = fz * f + fx * r; const m = hyp(mx, mz);
+  const firing = (IN.fire || IN.tap > 0) && !IN.build;
+  const sprint = !!((K.ShiftLeft || K.ShiftRight) && f > 0 && !firing && !IN.alt && CAM.zoomK < 0.3 && m > 0);
+  const sp = u.speed * (guest ? u.netSm : speedMul(u)) * (sprint ? 1.42 : 1) * (1 - CAM.zoomK * 0.35);
   if (m > 0) { mx = mx / m * sp; mz = mz / m * sp; }
-  const acc = u.onGround ? 14 : 4;
-  u.vx = lerp(u.vx, mx, Math.min(1, dt * acc)); u.vz = lerp(u.vz, mz, Math.min(1, dt * acc));
-  if (K.Space && u.onGround) { u.vy = 8.6; u.onGround = false; }
+  const acc = 1 - Math.exp(-dt * (u.onGround ? (m ? 19 : 26) : 5));
+  u.vx = lerp(u.vx, mx, acc); u.vz = lerp(u.vz, mz, acc);
+  IN.grace = u.onGround ? 0.085 : Math.max(0, (IN.grace || 0) - dt);
+  if (IN.jumpBuffer > 0 && IN.grace > 0) {
+    u.vy = 8.6; u.onGround = false; IN.jumpBuffer = IN.grace = 0;
+  }
+  IN.jumpBuffer = Math.max(0, (IN.jumpBuffer || 0) - dt);
   u.sprinting = sprint; u.alwaysAim = !sprint;
-  if (NET.role === 'guest') { NET.fire = firing; if (firing) u.anim.aimT = 0.5; }
-  else if (firing && tryFire(u, CAM.aim)) CAM.recoil = Math.min(0.05, CAM.recoil + (u.def.weapon.kind === 'eel' ? 0.03 : 0.006));
+  if (firing) {
+    // A press that arrived with a mouse flick uses this frame's orientation.
+    if (!guest && u.fireCd <= 0 && u.reloadT <= 0 && (CAM.yaw !== CAM.lastYaw || CAM.pitch !== CAM.lastPitch)) updateCamera(0);
+    if (guest) {
+      NET.fire = true; u.anim.aimT = 0.5;
+      // Keep a single click latched until the next input packet.
+      if (NET.inT <= dt) IN.tap = 0;
+    } else if (tryFire(u, CAM.aim)) {
+      IN.tap = 0; shotImpulse(u);
+    }
+  }
+  IN.tap = Math.max(0, (IN.tap || 0) - dt);
+}
+function shotImpulse(u) {
+  const kick = { eel: 0.021, cd: 0.006, wing: 0.004, hoop: 0.008, rocket: 0.015, slipper: 0.012 }[u.def.weapon.kind] || 0.005;
+  CAM.recoil = Math.min(0.032, CAM.recoil + kick * (1 - 0.45 * CAM.zoomK));
 }
 
 function updateCamera(dt) {
-  const u = G.player, cam = G.camera, K = IN.keys;
-  CAM.zoomK = lerp(CAM.zoomK, IN.alt && u.alive && !G.auto ? 1 : 0, Math.min(1, dt * 12));
-  if (G.running && !G.paused) {
-    if (K.ArrowLeft) CAM.yaw += dt * 2.4; if (K.ArrowRight) CAM.yaw -= dt * 2.4;
-    if (K.ArrowUp) CAM.pitch = Math.min(1.05, CAM.pitch + dt * 1.4); if (K.ArrowDown) CAM.pitch = Math.max(-1.15, CAM.pitch - dt * 1.4);
-    if (IN.fallback && !IN.locked) { if (IN.mx < 0.1) CAM.yaw += dt * 2.6 * (0.1 - IN.mx) / 0.1; else if (IN.mx > 0.9) CAM.yaw -= dt * 2.6 * (IN.mx - 0.9) / 0.1; }
-    if (!u.alive) CAM.yaw += dt * 0.25;
-  }
-  CAM.recoil *= Math.max(0, 1 - dt * 9); CAM.wobble = Math.max(0, CAM.wobble - dt);
-  const wob = Math.min(1, CAM.wobble), yaw = CAM.yaw + Math.sin(G.time * 2.1) * 0.03 * wob, pitch = CAM.pitch + CAM.recoil + Math.sin(G.time * 1.7) * 0.02 * wob;
+  const u = G.player, cam = G.camera;
+  CAM.lastYaw = CAM.yaw; CAM.lastPitch = CAM.pitch;
+  CAM.zoomK = lerp(CAM.zoomK, IN.alt && u.alive && !G.auto ? 1 : 0, 1 - Math.exp(-dt * 17));
+  CAM.sprintK = lerp(CAM.sprintK, (u.sprinting || u.dash || u.flags & 32) && u.alive ? 1 : 0, 1 - Math.exp(-dt * 9));
+  CAM.side = lerp(CAM.side, CAM.shoulder, 1 - Math.exp(-dt * 16));
+  if (!u.alive && !G.paused) CAM.yaw += dt * 0.25;
+  CAM.recoil *= Math.exp(-dt * 13); CAM.wobble = Math.max(0, CAM.wobble - dt);
+  const motion = APP.set.shake !== false;
+  const wob = motion ? Math.min(1, CAM.wobble) : 0, yaw = CAM.yaw + Math.sin(G.time * 2.1) * 0.03 * wob;
+  const pitch = CAM.pitch + CAM.recoil + Math.sin(G.time * 1.7) * 0.02 * wob;
   const cp = Math.cos(pitch), dx = Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = Math.cos(yaw) * cp, rx = -Math.cos(yaw), rz = Math.sin(yaw);
-  let shoulder = lerp(0.85, 0.5, CAM.zoomK); const want = lerp(CAM.dist, 2.3, CAM.zoomK);
-  const py = u.y + (u.def.scooter ? 1.45 : 1.62);
+  const stride = u.onGround && u.alive && !u.def.scooter ? clamp(u.anim.speed / 9, 0, 1) : 0;
+  CAM.stride += dt * (5 + 6 * stride);
+  CAM.bob = lerp(CAM.bob, stride * (1 - CAM.zoomK), 1 - Math.exp(-dt * 12));
+  CAM.lean = lerp(CAM.lean, clamp((u.vx * rx + u.vz * rz) / 9, -1, 1) * (1 - CAM.zoomK), 1 - Math.exp(-dt * 6));
+  CAM.landing *= Math.exp(-dt * 14);
+  const bobY = motion ? Math.sin(CAM.stride * 2) * CAM.bob * 0.026 - CAM.landing : 0;
+  const want = lerp(CAM.dist + 0.46 * CAM.sprintK, 2.05, CAM.zoomK);
+  let shoulder = (CAM.side * lerp(1.03, 0.7, CAM.zoomK) + (motion ? Math.cos(CAM.stride) * CAM.bob * 0.025 : 0)) * clamp(cam.aspect, 0.65, 1);
+  const py = u.y + (u.def.scooter ? 1.46 : 1.71) + bobY;
   if (pointBlocked(u.x + rx * shoulder, py, u.z + rz * shoulder)) shoulder = 0;
   const px = u.x + rx * shoulder, pz = u.z + rz * shoulder;
+  // Keep the near plane away from walls on both sides of the camera.
   let ok = want;
-  for (let d = 0.4; d <= want + 0.01; d += 0.25) {
-    const y = py - dy * d + 0.3 * (d / want);
-    if (y < 0.3 || pointBlocked(px - dx * d, y, pz - dz * d)) { ok = Math.max(0.6, d - 0.4); break; }
+  for (let d = 0.25; d <= want + 0.24; d += 0.24) {
+    const y = py - dy * d + 0.27 * (d / want), x = px - dx * d, z = pz - dz * d;
+    if (y < 0.29 || pointBlocked(x, y, z) || pointBlocked(x + rx * 0.2, y, z + rz * 0.2) || pointBlocked(x - rx * 0.2, y, z - rz * 0.2)) {
+      ok = Math.max(0.16, d - 0.38); break;
+    }
   }
-  CAM.cur = ok < CAM.cur ? ok : lerp(CAM.cur, ok, Math.min(1, dt * 6));
-  if (u.alive) u.mesh.visible = CAM.cur > 0.95;
-  const d = CAM.cur; let cx = px - dx * d, cy = Math.max(0.35, py - dy * d + 0.3 * (d / want)), cz = pz - dz * d;
-  if (G.shake > 0.001) { const s = G.shake * 0.25; cx += rnd(-s, s); cy += rnd(-s, s); cz += rnd(-s, s); G.shake *= Math.max(0, 1 - dt * 7); }
+  CAM.cur = ok < CAM.cur ? ok : lerp(CAM.cur, ok, 1 - Math.exp(-dt * 10));
+  if (u.alive) u.mesh.visible = CAM.cur > 0.85;
+  const d = CAM.cur; let cx = px - dx * d, cy = Math.max(0.3, py - dy * d + 0.27 * (d / want)), cz = pz - dz * d;
+  if (!motion) G.shake = 0;
+  if (G.shake > 0.001) {
+    const s = Math.min(1, G.shake) * 0.123, t = G.time;
+    cx += Math.sin(t * 79) * s; cy += Math.cos(t * 107) * s * 0.72; cz += Math.sin(t * 65) * s;
+    G.shake *= Math.exp(-dt * 9);
+  }
   cam.position.set(cx, cy, cz); cam.lookAt(cx + dx * 10, cy + dy * 10, cz + dz * 10);
-  if (wob > 0) cam.rotation.z += Math.sin(G.time * 2.6) * 0.06 * wob;
-  const fov = lerp(64, 42, CAM.zoomK) + (u.sprinting ? 4 : 0);
-  if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, Math.min(1, dt * 10)); cam.updateProjectionMatrix(); }
+  if (motion) cam.rotateZ(Math.sin(G.time * 2.6) * 0.05 * wob + CAM.lean * 0.02);
+  const fov = lerp(62, 40, CAM.zoomK) + 6 * CAM.sprintK;
+  if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, 1 - Math.exp(-dt * 14)); cam.updateProjectionMatrix(); }
+  cam.updateMatrixWorld(); // world markers are projected before renderer.render()
   CAM.pos.set(cx, cy, cz); CAM.dir.set(dx, dy, dz);
-  // ---- what is the crosshair on?
-  const start = d + 0.4, ox = cx + dx * start, oy = cy + dy * start, oz = cz + dz * start;
+  const start = d + 0.12, ox = cx + dx * start, oy = cy + dy * start, oz = cz + dz * start;
   let t = rayWorld(ox, oy, oz, dx, dy, dz, 150); CAM.aimUnit = null;
   for (const e of G.units) {
     if (!e.alive || e.team === u.team || e.kind === 'hq') continue;
+    if (e.buffs && e.buffs.stealthT > 0 && hyp(e.x-u.x, e.z-u.z) > 7) continue;
     const ex = e.x - ox, ey = e.y + e.h * 0.5 - oy, ez = e.z - oz, tc = ex * dx + ey * dy + ez * dz;
     if (tc < 0 || tc > t) continue;
-    const qx = ex - dx * tc, qy = ey - dy * tc, qz = ez - dz * tc, rad = Math.max(e.r, 0.42) * 1.2;
+    const qx = ex - dx * tc, qy = ey - dy * tc, qz = ez - dz * tc, rad = Math.max(e.r, 0.42) * 1.15;
     if (qx * qx + qz * qz < rad * rad && Math.abs(qy) < e.h * 0.55 + 0.1) { t = tc; CAM.aimUnit = e; }
   }
   const ax = ox + dx * t, ay = oy + dy * t, az = oz + dz * t;
-  if (t < 2.2) { CAM.aim.dx = dx; CAM.aim.dy = dy; CAM.aim.dz = dz; CAM.aim.px = ax; CAM.aim.py = ay; CAM.aim.pz = az; }
+  if (t < 0.85) { Object.assign(CAM.aim, {dx,dy,dz,px:ax,py:ay,pz:az}); }
   else CAM.aim = aimAt(u, ax, ay, az);
-}
-
-// slow orbit over Bellend Junction behind the menus
-function updateMenuCamera(dt) {
-  CAM.menuT += dt * 0.06;
-  const a = CAM.menuT, cam = G.camera;
-  cam.position.set(Math.sin(a) * 34, 15 + Math.sin(a * 0.7) * 4, Math.cos(a) * 46);
-  cam.lookAt(0, 7, 0);
-  CAM.pos.copy(cam.position);
 }

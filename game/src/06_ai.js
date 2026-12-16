@@ -1,7 +1,9 @@
 // ============================================================================
 // 06 AI + MATCH SYSTEMS: youts, hero bots, defences, turf, waves, the night bus
 // ============================================================================
+const GOLDEN_START = 360, GOLDEN_END = 420;
 function teamObjective(team) {
+  if (G.rush || G.zones[1]?.showdown) return 1;
   if (team === 0) { for (let i = 0; i < 3; i++) if (G.zones[i].owner !== 0) return i; return 'hq'; }
   for (let i = 2; i >= 0; i--) if (G.zones[i].owner !== 1) return i; return 'hq';
 }
@@ -10,12 +12,44 @@ function objectivePoint(u, off, hero) {
   if (o === 'hq') return [off, sideOf(1 - u.team) * (W.hqFrontZ - (hero ? 17 : 8))];
   return [off, G.zones[o].z + (hero ? sideOf(u.team) * 3 : ((u.id % 5) - 2) * 1.3)];
 }
-// walk toward a point; if a wall is in the way, shuffle sideways for a moment
+// Look a full stride ahead on both shoulders, including the edge of parked
+// vehicles. Pick an open side before colliding; keep it long enough to clear
+// the corner. Recheck at 7Hz, not at the display refresh rate.
+function probeStride(u, dx, dz, stride) {
+  const r = u.r * 0.9, y = u.y + 0.46;
+  const x = u.x + dx * stride, z = u.z + dz * stride;
+  return pointBlocked(x, y, z) || pointBlocked(x + dz*r, y, z - dx*r) || pointBlocked(x - dz*r, y, z + dx*r);
+}
 function steer(u, tx, tz, speed, dt) {
   const ai = u.ai; let dx = tx - u.x, dz = tz - u.z; const d = hyp(dx, dz);
   if (d < 0.25) { u.vx = u.vz = 0; return d; }
   dx /= d; dz /= d;
-  if (ai.detourT > 0) { ai.detourT -= dt; dx = ai.detourX * 0.85 + dx * 0.3; dz = ai.detourZ * 0.85 + dz * 0.3; }
+  ai.probeT = (ai.probeT || 0) - dt;
+  if (ai.detourT <= 0 && ai.probeT <= 0 && speed > 0) {
+    ai.probeT = 0.14;
+    const obstacle = probeStride(u, dx, dz, Math.min(d, 1.55));
+    if (obstacle) {
+      let side = (u.x - (obstacle.minX + obstacle.maxX) / 2) * dz - (u.z - (obstacle.minZ + obstacle.maxZ) / 2) * dx >= 0 ? 1 : -1;
+      if (probeStride(u, dz * side, -dx * side, 1.1)) side *= -1;
+      ai.detourT = 0.4; ai.detourX = dz * side; ai.detourZ = -dx * side;
+    } else {
+      // A player can build a defence across a route mid-wave.
+      for (const tower of G.units) {
+        if (tower.kind !== 'tower' || !tower.alive) continue;
+        const x = tower.x - u.x, z = tower.z - u.z;
+        const along = x * dx + z * dz, across = x * dz - z * dx;
+        if (along <= 0 || along > 2.5 || Math.abs(across) > tower.r + u.r + 0.1) continue;
+        const side = across > 0 ? -1 : 1;
+        ai.detourT = 0.38; ai.detourX = dz * side; ai.detourZ = -dx * side;
+        break;
+      }
+    }
+  }
+  if (ai.detourT > 0) {
+    ai.detourT -= dt;
+    const x = ai.detourX * 0.92 + dx * 0.38, z = ai.detourZ * 0.92 + dz * 0.38, norm = hyp(x, z) || 1;
+    dx = x / norm; dz = z / norm;
+  }
   else if (u.blocked && u.anim.speed < speed * 0.35) {
     ai.stuckT += dt;
     if (ai.stuckT > 0.3) {
@@ -34,9 +68,19 @@ function findTarget(u, range, heroBias) {
   for (const e of G.units) {
     if (!e.alive || e.team === u.team || e.team < 0) continue;
     if (e.kind === 'hq' && !hqVulnerable(e.team)) continue;
+    if (e.kind !== 'hq' && (Math.abs(u.x-e.x) > range || Math.abs(u.z-e.z) > range)) continue;
     const d = distTo(u, e); if (d > range) continue;
     if (e.kind === 'hero' && e.buffs.stealthT > 0 && d > 7) continue;
-    let w = d; if (heroBias && e.kind === 'hero') w *= 0.6; if (e.kind === 'tower') w *= 1.2; if (e.kind === 'hq') w *= 1.6;
+    let w = d;
+    if (heroBias) {
+      if (e.kind === 'hero') w *= 0.65;
+      if (e.hp < e.maxHp * 0.28) w *= 0.74;
+      if (u.lastHitBy === e && G.time - u.lastHurtT < 1.4) w *= 0.72;
+      if (u.ai.target === e) w *= 0.9;
+      if (e.kind === 'hq') w *= 0.65;
+    } else if (e.kind === 'tower') w *= 1.2;
+    if (w >= bw) continue;
+    if (e.kind !== 'hq' && !losClear(u.x, u.y + 1.3, u.z, e.x, e.y + e.h * 0.6, e.z)) continue;
     if (w < bw) { bw = w; best = e; }
   }
   return best;
@@ -49,8 +93,7 @@ function updateMinion(u, dt) {
   ai.thinkT -= dt;
   if (ai.thinkT <= 0) {
     ai.thinkT = 0.3 + rnd(0.15);
-    const t = ai.target;
-    if (!t || !t.alive || distTo(u, t) > 17 || (t.kind === 'hero' && t.buffs.stealthT > 0) || (t.kind === 'hq' && !hqVulnerable(t.team))) ai.target = findTarget(u, 13);
+    ai.target = findTarget(u, 13);
     if (G.player && Math.random() < 0.012 && hyp(u.x - G.player.x, u.z - G.player.z) < 22) bark(u, pick(BANTER.minion));
   }
   u.atkCd -= dt;
@@ -79,7 +122,7 @@ function updatePet(u, dt) {
   const gx = t ? t.x : u.owner.x + 1.5, gz = t ? t.z : u.owner.z + 1.5, d = hyp(gx - u.x, gz - u.z);
   if (d > (t ? 0.9 + t.r : 2.5)) steer(u, gx, gz, sp, dt); else u.vx = u.vz = 0;
   if (hyp(u.vx, u.vz) > 0.5) u.yaw = angLerp(u.yaw, Math.atan2(u.vx, u.vz), Math.min(1, dt * 12));
-  if (t && d < 1.4 + t.r && u.atkCd <= 0) { u.atkCd = 0.5; damage(t, u.dmg, u); sfxAt('bark', u.x, u.z, 0.7); fxBurst(t.x, t.y + 0.8, t.z, 3, 0xffffff, 3, 0.3, 0.16); }
+  if (t && u.stunT <= 0 && d < 1.4 + t.r && u.atkCd <= 0 && losClear(u.x,u.y+0.5,u.z,t.x,t.y+t.h*0.5,t.z)) { u.atkCd = 0.5; damage(t, u.dmg, u); sfxAt('bark', u.x, u.z, 0.7); fxBurst(t.x, t.y + 0.8, t.z, 3, 0xffffff, 3, 0.3, 0.16); }
   const P = u.mesh.userData.P; u.anim.phase += dt * 22 * clamp(u.anim.speed / 6, 0, 1);
   P.legs.forEach((l, i) => { l.rotation.x = Math.sin(u.anim.phase + (i % 3 ? Math.PI : 0)) * 0.8 * clamp(u.anim.speed / 6, 0, 1); });
 }
@@ -110,18 +153,39 @@ function updateBot(u, dt) {
     ai.errX = rnd(-err, err); ai.errY = rnd(-err, err) * 0.5;
   }
   const sp = u.speed * speedMul(u), t = ai.target && ai.target.alive ? ai.target : null;
-  if (ai.mode === 'retreat') steer(u, ai.off, sideOf(u.team) * (W.spawnZ + 2), sp, dt);
+  // Don't let long-range roles hover outside the capture radius for the
+  // whole match. One runner pushes while a healthier ally covers them.
+  const front = G.zones[G.obj[u.team]], sign = sideOf(u.team);
+  const dFront = front ? hyp(u.x - front.x, u.z - front.z) : 0;
+  const delivery = activeBag();
+  const bus = G.vehicles.find(v => v.vtype === 'bus');
+  const crossing = bus && Math.abs(u.z - bus.z) < 2.8 && (u.x - bus.x) * bus.dx;
+  const runner = front && !G.heroes.some(h => h !== u && h.alive && h.team === u.team && (h.human || h.def.aiRange < def.aiRange || h.def.aiRange === def.aiRange && h.id < u.id) && hyp(h.x, h.z - front.z) < dFront + 3);
+  u.sprinting = false;
+  if (crossing > 5 && crossing < 23 && G.diff.id !== 'soft') {
+    steer(u, u.x, bus.z + (u.z >= bus.z ? 4 : -4), sp, dt);
+  } else if (delivery && hyp(u.x - delivery.x, u.z - delivery.z) < 19 && (u.hp < u.maxHp * 0.7 || runner)) {
+    steer(u, delivery.x, delivery.z, sp, dt);
+  } else if (ai.mode === 'retreat') steer(u, ai.off, sign * (spawnLine() + 2), sp, dt);
+  else if (front && t && dFront > front.r * 0.72 && (runner || dFront > 26)) {
+    steer(u, ai.off * 0.7, front.z + sign * 2, sp, dt);
+  }
   else if (t) {
     const p = targetPoint(t, u), dx = p[0] - u.x, dz = p[2] - u.z, d = hyp(dx, dz) || 1, want = def.aiRange;
     let mx = 0, mz = 0;
     if (!ai.los || d > want * 1.15) { mx = dx / d; mz = dz / d; } else if (d < want * 0.55 && !t.isStatic) { mx = -dx / d; mz = -dz / d; }
     ai.strafeT -= dt; if (ai.strafeT <= 0) { ai.strafeT = rnd(0.7, 1.8); ai.strafe = Math.random() < 0.5 ? -1 : 1; }
     if (ai.los) { mx += -dz / d * ai.strafe * 0.7; mz += dx / d * ai.strafe * 0.7; }
+    if (front && dFront > front.r * 0.64 && dFront < front.r * 1.6) {
+      mx -= (u.x - front.x) / dFront * 1.25;
+      mz -= (u.z - front.z) / dFront * 1.25;
+    }
     const m = hyp(mx, mz);
     if (m > 0.01) steer(u, u.x + mx / m * 4, u.z + mz / m * 4, sp * (ai.los ? 0.8 : 1), dt); else u.vx = u.vz = 0;
   } else {
     const g = objectivePoint(u, ai.off * 0.6, true), d = hyp(g[0] - u.x, g[1] - u.z);
-    if (d > 2.5) steer(u, g[0], g[1], sp, dt); else u.vx = u.vz = 0;
+    u.sprinting = d > 24 && G.time - u.lastHurtT > 3;
+    if (d > 2.5) steer(u, g[0], g[1], u.sprinting ? sp * 1.32 : sp, dt); else u.vx = u.vz = 0;
   }
   ai.abT -= dt;
   if (t) {
@@ -220,7 +284,7 @@ function updateHQ(h, dt) {
 // '' if a defence can go here, otherwise why not
 function buildBlocker(team, x, z) {
   if (x < W.minX + 1.5 || x > W.maxX - 1.5 || Math.abs(z) > 108) return 'Not there';
-  let ok = hyp(x, z - sideOf(team) * (W.spawnZ - 4)) < 24;
+  let ok = hyp(x, z - sideOf(team) * (spawnLine() - 4)) < 24;
   for (const zn of G.zones) if (zn.owner === team && hyp(x - zn.x, z - zn.z) < 23) ok = true;
   if (!ok) return 'Too far from your turf. Build by your shop or a block you hold';
   if (Math.abs(x) < 2.8) return 'Not in the middle of the road. The youts need to get through';
@@ -237,12 +301,18 @@ function commanderBuild(team) {
   let anchor = null;
   if (team === 1) { for (let i = 0; i < 3; i++) if (G.zones[i].owner === 1) { anchor = G.zones[i]; break; } }
   else { for (let i = 2; i >= 0; i--) if (G.zones[i].owner === 0) { anchor = G.zones[i]; break; } }
-  const az = anchor ? anchor.z : sideOf(team) * (W.spawnZ - 6);
+  const az = G.rush ? sideOf(team) * 16 : anchor ? anchor.z : sideOf(team) * (W.spawnZ - 6);
   const opts = TOWERS.filter((t) => t.cost <= G.money[team]); if (!opts.length) return;
   if (G.money[team] < 220 && Math.random() < 0.4) return; // sometimes save for the good stuff
-  const td = pick(opts);
+  // Counter bunched waves, mix range and slow effects instead of covering
+  // a block with redundant copies of the same defence.
+  const neighbours = G.units.filter(u => u.alive && u.kind === 'tower' && u.team === team && Math.abs(u.z-az) < 21);
+  const horde = G.units.filter(u => u.alive && u.team !== team && u.kind === 'minion' && Math.abs(u.z-az) < 34).length;
+  const preference = horde > 4 ? ['bin', 'sound', 'fryer', 'nan'] : ['nan', 'fryer', 'sound', 'bin'];
+  const td = preference.map(id => opts.find(t => t.id === id && !neighbours.some(v => v.td.id === id))).find(Boolean) || pick(opts);
   for (let k = 0; k < 14; k++) {
-    const x = (Math.random() < 0.5 ? -1 : 1) * rnd(4.5, 14), z = az + rnd(-11, 11);
+    const x = (Math.random() < 0.5 ? -1 : 1) * rnd(3.5, Math.min(13, td.range * 0.7));
+    const z = az + (td.id === 'bin' ? sideOf(team) * rnd(8,16) : rnd(-8,8));
     if (canBuildAt(team, x, z)) { G.money[team] -= td.cost; spawnTower(team, td.id, x, z, 0); return; }
   }
 }
@@ -253,6 +323,17 @@ function updateCommander(dt) {
 }
 
 // ---------------------------------------------------------------- turf
+// A takedown on the next objective earns a brief push. The crew still needs
+// boots inside the ring and a majority – it cannot take a locked block.
+function rallyBlock(u) {
+  const z = G.zones[teamObjective(u.team)];
+  if (!z || hyp(u.x-z.x, u.z-z.z) > z.r) return;
+  z.rallyTeam = u.team; z.rallyUntil = G.time + 5;
+  const gang = gangOf(u.team);
+  fxRing(z.x,z.z,z.r,0.5,gang.color,0.85);
+  floatText(u.x,u.y+2.8,u.z,'FAST CAPTURE  ·  5s',gang.css,18,1.5);
+  if (u.human) viewEv('hint',u.id,'Keep a majority on the block. Double capture speed for 5s.');
+}
 function paintZone(z) {
   const col = z.owner < 0 ? 0xffffff : gangOf(z.owner).color;
   W.rings[z.i].material.color.setHex(col);
@@ -278,7 +359,23 @@ function paintFill(z) {
   f.material.opacity = 0.1 + (z.delta !== 0 ? 0.08 + 0.05 * Math.sin(G.time * 8) : 0);
 }
 function updateZones(dt) {
+  if (G.over) return;
+  const junction = G.zones[1];
+  if (G.time >= GOLDEN_START - 30 && G.time < GOLDEN_START && !junction.finalWarned) {
+    junction.finalWarned = true;
+    viewEv('banner', '30 SECONDS TO OVERTIME', 'At 6:00 the junction resets. First to capture it wins.', '#ffcc67', 4, 'bell');
+  }
+  if (G.time >= GOLDEN_START && !junction.showdown) {
+    Object.assign(junction, { showdown:true, owner:-1, prog:0, rallyUntil:0 });
+    paintZone(junction);
+    G.bleed[0] = G.bleed[1] = 0;
+    viewEv('banner', 'GOLDEN BLOCK', 'Take the junction to win. Healthier shop wins at 7:00.', '#ffcc67', 4, 'bell');
+  }
   for (const z of G.zones) {
+    if ((G.rush || junction.showdown) && z.i !== 1) {
+      z.p0 = z.p1 = z.delta = 0; z.locked = true; paintFill(z);
+      continue;
+    }
     let p0 = 0, p1 = 0;
     for (const u of G.units) {
       if (!u.alive || (u.kind !== 'hero' && u.kind !== 'minion')) continue;
@@ -286,24 +383,103 @@ function updateZones(dt) {
       const w = u.kind === 'hero' ? 2 : u.big ? 1.5 : 1; if (u.team === 0) p0 += w; else p1 += w;
     }
     z.p0 = p0; z.p1 = p1;
-    const can0 = z.owner === 0 || z.i === 0 || G.zones[z.i - 1].owner === 0, can1 = z.owner === 1 || z.i === 2 || G.zones[z.i + 1].owner === 1;
+    const can0 = z.showdown || z.owner === 0 || z.i === 0 || G.zones[z.i - 1].owner === 0;
+    const can1 = z.showdown || z.owner === 1 || z.i === 2 || G.zones[z.i + 1].owner === 1;
     let delta = 0;
     if (p0 > p1 && can0) delta = Math.min(p0 - p1, 4); else if (p1 > p0 && can1) delta = -Math.min(p1 - p0, 4);
     z.locked = (p0 > p1 && !can0) || (p1 > p0 && !can1);
     z.delta = delta;
-    if (delta !== 0) z.prog = clamp(z.prog + delta * 0.03 * dt, -1, 1);
+    if (delta !== 0) {
+      const rally = z.rallyUntil > G.time && (delta > 0 ? 0 : 1) === z.rallyTeam;
+      // An uncontested solo hero needs 10 seconds from neutral, 5 with backup.
+      z.prog = clamp(z.prog + delta * (rally ? 0.1 : 0.05) * (G.rush ? 1.8 : 1) * dt, -1, 1);
+    }
     else if (p0 === 0 && p1 === 0) { const home = z.owner === 0 ? 1 : z.owner === 1 ? -1 : 0; z.prog += clamp(home - z.prog, -0.05 * dt, 0.05 * dt); }
     const prev = z.owner;
     if (z.owner === 0 && z.prog <= 0) z.owner = -1; else if (z.owner === 1 && z.prog >= 0) z.owner = -1;
     if (z.prog >= 1 && z.owner !== 0) z.owner = 0; else if (z.prog <= -1 && z.owner !== 1) z.owner = 1;
-    if (z.owner !== prev) onZoneFlip(z, prev);
+    if (z.owner !== prev) {
+      if (z.owner >= 0) junction.lastClaim = z.owner;
+      onZoneFlip(z, prev);
+    }
     paintFill(z);
   }
   G.obj = [teamObjective(0), teamObjective(1)];
+  if (G.rush) { updateRush(dt, junction); return; }
+  if (junction.showdown) {
+    if (junction.owner !== -1) viewEv('end',junction.owner);
+    else if (G.time >= GOLDEN_END) {
+      const margin = G.hq[0].hp - G.hq[1].hp || junction.prog ||
+        G.heroes.reduce((n,h) => n + sideOf(h.team)*h.stats.caps,0) ||
+        G.heroes.reduce((n,h) => n + sideOf(h.team)*h.stats.dmg,0);
+      // Only a perfect tie without a single capture goes to a host-side coin toss.
+      const winner = margin ? (margin > 0 ? 0 : 1) : (junction.lastClaim ?? pick([0, 1]));
+      viewEv('banner', G.hq[0].hp !== G.hq[1].hp ? 'SHOP HEALTH DECIDES IT' : 'TIEBREAK', gangOf(winner).name + ' take the street.', gangOf(winner).css, 2.5, 'bell');
+      viewEv('end',winner);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- waves, money, bus
 const BUS_SRC = { name: 'The N69 night bus', team: -1, kind: 'bus', alive: false };
+let takeawayPrefab;
+function takeawayDrop() {
+  if (!takeawayPrefab) {
+    const foil = 0xfff4da, ginger = 0xe44c16;
+    const parcel = grp(
+      B(0.92, 1.05, 0.51, ginger, 0, 0.62, 0),
+      B(0.94, 0.17, 0.53, foil, 0, 1.09, 0),
+      B(0.94, 0.1, 0.53, foil, 0, 0.22, 0),
+      TO(0.22, 0x623928, 0, 1.17, 0.09), TO(0.22, 0x623928, 0, 1.17, -0.09)
+    );
+    for (const dir of [-1, 1]) {
+      const badge = MB(0xfff5be);
+      parcel.add(B(0.46, 0.13, 0.02, badge, 0, 0.63, dir * 0.26),
+                 B(0.13, 0.46, 0.02, badge, 0, 0.63, dir * 0.26));
+    }
+    const mark = MB(0xffda68);
+    for (const side of [-1,1]) {
+      const wing = B(0.46, 0.11, 0.16, mark, side * 0.17, 2.02, 0);
+      wing.rotation.z = side * Math.PI * 0.23; parcel.add(wing);
+    }
+    takeawayPrefab = mergeStatic(parcel, false);
+    takeawayPrefab.userData.takeaway = true;
+  }
+  return takeawayPrefab.clone();
+}
+function activeBag() {
+  for (const h of G.hazards) if (h.mtype === 'drop' && h.life > 0) return h;
+  return null;
+}
+function dropTakeaway(direction) {
+  const x = 6.4 * direction, z = 4.9 * direction, gold = 0xffc249;
+  addHazard({ mtype:'drop', model:takeawayDrop(), x, z, r:1.75, life:18, every:0.08,
+    team:-1, color:gold, alpha:0.38,
+    pulse(h) {
+      if (h.t >= (h.pulseT || 0)) {
+        h.pulseT = h.t + (h.life < 4 ? 0.38 : 1.2);
+        fxRing(x,z,0.3,h.r,gold,0.45);
+      }
+      let nearest = null, best = h.r;
+      for (const u of G.heroes) {
+        if (!u.alive || u.y > 2) continue;
+        const d = hyp(u.x-x,u.z-z);
+        if (d < best) { best = d; nearest = u; }
+      }
+      if (!nearest) return;
+      h.life = 0;
+      const g = gangOf(nearest.team);
+      G.money[nearest.team] += 100;
+      heal(nearest,nearest.maxHp * 0.4); nearest.ult = Math.min(100, nearest.ult + 25);
+      fxBurst(x,1.45,z,27,gold,5,0.65,0.21,7);
+      fxRing(x,z,0.4,5,g.color,0.55);
+      floatText(x,2.8,z,'+£100   '+g.code,g.css,18,1.3);
+      sfxAt('heal',x,z,0.95);
+      if (nearest.human) viewEv('hint',nearest.id,'Takeaway  ·  +40% health   +25% ultimate   +£100 for the crew');
+    }
+  });
+  viewEv('banner','TAKEAWAY DROP','Bellend Junction  ·  Grab the bag for health, charge and £100.', '#ffcc67', 2.6, 'bell');
+}
 function spawnWave() {
   G.wave++;
   const n = Math.min(3 + Math.floor(G.wave / 3), 7), bigs = (G.wave % 3 === 0 ? 1 : 0) + (G.wave >= 9 && G.wave % 2 === 0 ? 1 : 0);
@@ -311,21 +487,22 @@ function spawnWave() {
     let alive = 0; for (const u of G.units) if (u.alive && u.kind === 'minion' && u.team === t) alive++;
     if (alive > 18) continue;
     const s = sideOf(t);
-    for (let i = 0; i < n; i++) spawnMinion(t, false, rnd(-3, 3), s * (W.spawnZ + 3 + i * 0.9), G.wave);
-    for (let i = 0; i < bigs; i++) spawnMinion(t, true, rnd(-2, 2), s * (W.spawnZ + 1 - i), G.wave);
+    for (let i = 0; i < n; i++) spawnMinion(t, false, rnd(-3, 3), s * (spawnLine() + 3 + i * 0.9), G.wave);
+    for (let i = 0; i < bigs; i++) spawnMinion(t, true, rnd(-2, 2), s * (spawnLine() + 1 - i), G.wave);
   }
   viewEv('wave', G.wave);
 }
 function updateMatch(dt) {
-  G.waveT -= dt; if (G.waveT <= 0) { G.waveT = 24; spawnWave(); }
+  if (G.over) return;
+  G.waveT -= dt; if (G.waveT <= 0) { G.waveT = G.rush ? 17 : 24; spawnWave(); }
   const own = [0, 0];
   for (const z of G.zones) if (z.owner >= 0) own[z.owner]++;
   for (let t = 0; t < 2; t++) { G.income[t] = (3 + own[t] * 2.5) * (t === 1 && G.botTeam[1] ? G.diff.income : 1); G.money[t] += G.income[t] * dt; }
   // turf pays: whoever holds more blocks drains the other lot's shop. This is what ends a stalemate.
-  if (!G.lastOrders && G.time > 420) { G.lastOrders = true; viewEv('banner', 'LAST ORDERS', 'It\u2019s getting late. Holding more blocks now hurts twice as much.', '#ffd447', 4, 'bell', 'Last orders.'); }
+  if (!G.lastOrders && G.time > 300) { G.lastOrders = true; viewEv('banner', 'LAST ORDERS', 'It\u2019s getting late. Holding more blocks now hurts twice as much.', '#ffd447', 4, 'bell', 'Last orders.'); }
   const lead = own[0] - own[1], loser = lead > 0 ? 1 : 0;
   G.bleed[0] = G.bleed[1] = 0;
-  if (lead !== 0) {
+  if (!G.rush && lead !== 0 && !G.zones[1].showdown) {
     const rate = [0, 7, 13, 22][Math.abs(lead)] * (G.lastOrders ? 2 : 1), hq = G.hq[loser];
     G.bleed[loser] = rate; hq.hp -= rate * dt;
     if (G.bleedLead !== Math.sign(lead)) {
@@ -341,7 +518,10 @@ function updateMatch(dt) {
     G.busT = 62 + rnd(20); G.busWarned = false; G.busDir = -(G.busDir || 1);
     const d = G.busDir;
     addVehicle({ x: -d * 86, z: d * 1.2, dx: d, dz: 0, speed: 27, maxDist: 172, len: 5.2, hitR: 1.45, dmg: 190, knockF: 17, team: -1, src: BUS_SRC, vtype: 'bus', model: busModel(),
-      frame(v) { if (Math.abs(v.x) < 30 && !v.honked) { v.honked = true; sfxAt('bus', v.x, v.z, 1); } } });
+      frame(v) {
+        if (Math.abs(v.x) < 30 && !v.honked) { v.honked = true; sfxAt('bus', v.x, v.z, 1); }
+        if (!v.dropped && v.x * d >= 8) { v.dropped = true; dropTakeaway(d); }
+      } });
   }
   for (const h of G.heroes) if (!h.alive) { h.respawnT -= dt; if (h.respawnT <= 0) respawnHero(h); }
   updateCommander(dt);

@@ -8,7 +8,7 @@ function auInit() {
   try {
     const C = window.AudioContext || window.webkitAudioContext;
     AU.ctx = new C();
-    AU.master = AU.ctx.createGain(); AU.master.gain.value = 0.8;
+    AU.master = AU.ctx.createGain(); AU.master.gain.value = APP.set.master;
     const comp = AU.ctx.createDynamicsCompressor();
     AU.master.connect(comp); comp.connect(AU.ctx.destination);
     AU.sfx = AU.ctx.createGain(); AU.sfx.gain.value = 0.9; AU.sfx.connect(AU.master);
@@ -28,7 +28,7 @@ function auTone(type, f0, f1, dur, vol, when = 0, dest) {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.008);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(dest || AU.sfx);
+  o.connect(g); g.connect(dest || AU.bus || AU.sfx);
   o.start(t); o.stop(t + dur + 0.03);
 }
 
@@ -42,7 +42,7 @@ function auNoise(dur, vol, type, f0, f1, when = 0, q = 1, dest) {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.006);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(f); f.connect(g); g.connect(dest || AU.sfx);
+  s.connect(f); f.connect(g); g.connect(dest || AU.bus || AU.sfx);
   s.start(t, Math.random()); s.stop(t + dur + 0.03);
 }
 
@@ -68,7 +68,7 @@ const SFX = {
   coin: (v) => { auTone('square', 988, 988, 0.07, 0.07 * v); auTone('square', 1319, 1319, 0.18, 0.07 * v, 0.07); },
   build: (v) => { auNoise(0.12, 0.4 * v, 'lowpass', 1200, 200); auTone('square', 220, 330, 0.12, 0.12 * v, 0.05); auTone('square', 330, 440, 0.14, 0.12 * v, 0.14); },
   nope: (v) => { auTone('square', 170, 130, 0.16, 0.14 * v); },
-  click: (v) => { auTone('square', 660, 880, 0.05, 0.08 * v); },
+  click: (v) => { auNoise(.04, .14*v, 'bandpass', 3100, 1300); auTone('triangle', 540, 146, .085, .2*v); },
   reload: (v) => { auNoise(0.04, 0.2 * v, 'highpass', 3000, 3000); auNoise(0.05, 0.25 * v, 'highpass', 2000, 2000, 0.18); },
   capture: (v) => { [392, 523, 659, 784].forEach((f, i) => auTone('square', f, f, 0.16, 0.11 * v, i * 0.09)); },
   lost: (v) => { [392, 330, 262, 196].forEach((f, i) => auTone('sawtooth', f, f, 0.2, 0.1 * v, i * 0.11)); },
@@ -94,33 +94,73 @@ function sfxAt(name, x, z, vol = 1) {
   const d = hyp(x - AU.lx, z - AU.lz);
   const a = clamp(1 - d / 75, 0, 1);
   if (a < 0.04) return;
-  sfx(name, vol * a * a);
+  if (!AU.ctx || AU.muted) return;
+  // Quantise the listener-relative direction so overlapping impacts share nine stereo buses.
+  if (AU.ctx.createStereoPanner && d > .5) {
+    const right = (z - AU.lz) * Math.sin(CAM.yaw) - (x - AU.lx) * Math.cos(CAM.yaw);
+    const idx = Math.round(4 * right / d);
+    AU.pans ||= new Map();
+    if (!AU.pans.has(idx)) {
+      const p = AU.ctx.createStereoPanner();
+      p.pan.value = idx * .205;
+      p.connect(AU.sfx);
+      AU.pans.set(idx, p);
+    }
+    AU.bus = AU.pans.get(idx);
+  }
+  try { sfx(name, vol * a * a); } finally { AU.bus = null; }
 }
 
-// ---- a cheap grime loop: 140bpm, square bass, claps, skippy hats
+// 140 bpm, swung hats, a pitched sub and a sixteen-bar call and response.
 const MUSIC = { on: false, step: 0, next: 0, timer: 0, bar: 0 };
-const M_KICK = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0];
-const M_CLAP = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
-const M_HAT = [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1];
-const M_BASS = [
-  [43.65, 0, 0, 43.65, 0, 0, 51.91, 0, 43.65, 0, 0, 65.41, 0, 58.27, 0, 0],
-  [43.65, 0, 0, 43.65, 0, 0, 51.91, 0, 43.65, 0, 38.89, 0, 0, 41.2, 0, 0],
+const BASSLINE = [
+  [0,null,null,null,null,null,0,null,null,null,7,null,null,3,null,null],
+  [0,null,null,12,null,null,null,-2,null,null,null,3,null,null,5,null],
+  [-4,null,null,null,null,3,null,null,null,null,-4,null,null,3,null,null],
+  [-2,null,null,null,null,null,5,null,null,null,null,-2,null,null,-1,null]
 ];
-const M_LEAD = [698.5, 0, 0, 0, 0, 0, 830.6, 0, 0, 698.5, 0, 0, 622.3, 0, 0, 0];
 function musicTick() {
   if (!AU.ctx || !MUSIC.on) return;
-  const c = AU.ctx, stepLen = 60 / 140 / 4;
-  while (MUSIC.next < c.currentTime + 0.12) {
-    const w = Math.max(0, MUSIC.next - c.currentTime), s = MUSIC.step, d = AU.mus;
-    if (AU.musicOn && !AU.muted) {
-      if (M_KICK[s]) { auTone('sine', 150, 42, 0.22, 0.9, w, d); }
-      if (M_CLAP[s]) { auNoise(0.14, 0.5, 'bandpass', 1900, 1500, w, 1.2, d); auNoise(0.1, 0.3, 'bandpass', 2400, 2000, w + 0.012, 1.2, d); }
-      if (M_HAT[s]) auNoise(0.03, 0.16, 'highpass', 8000, 8000, w, 1, d);
-      const b = M_BASS[MUSIC.bar % 4 === 3 ? 1 : 0][s];
-      if (b) { auTone('square', b * 2, b * 2, 0.2, 0.22, w, d); auTone('sine', b, b, 0.24, 0.6, w, d); }
-      if (MUSIC.bar % 4 >= 2 && M_LEAD[s]) auTone('triangle', M_LEAD[s], M_LEAD[s], 0.16, 0.12, w, d);
+  const c = AU.ctx, step = 60 / 140 / 4;
+  if (!G.running || G.paused || G.over || AU.muted || !AU.musicOn || document.hidden) {
+    MUSIC.next = c.currentTime + .04;
+    return;
+  }
+  if (MUSIC.next < c.currentTime - step) MUSIC.next = c.currentTime;
+  while (MUSIC.next < c.currentTime + .12) {
+    const s = MUSIC.step, bar = MUSIC.bar % 16, part = bar % 4;
+    const w = Math.max(0, MUSIC.next - c.currentTime) + (s % 2 ? .013 : 0), d = AU.mus;
+    const drop = bar === 7 && s > 7 || bar === 15 && s > 11;
+    const bass = BASSLINE[part][s];
+    if (!drop && (s === 0 || s === (part % 2 ? 7 : 6) || s === 10 && !part || s === 13 && part === 2)) {
+      auTone('sine', 161, 41, .235, .97, w, d);
+      auNoise(.048, .18, 'bandpass', 1350, 620, w, .8, d);
     }
-    MUSIC.next += stepLen; MUSIC.step = (s + 1) % 16; if (MUSIC.step === 0) MUSIC.bar++;
+    if (s === 4 || s === 12 || bar === 15 && (s === 14 || s === 15)) {
+      const level = s > 12 ? .18 : .42;
+      auTone('triangle', 212, 140, .119, level * .54, w, d);
+      auNoise(.18, level, 'bandpass', 2150, 1110, w, .75, d);
+      auNoise(.115, level * .54, 'highpass', 4800, 3600, w+.014, .9, d);
+    }
+    if (!drop && (s%4===2 || s===3 || s===9 || s===15 && bar%2))
+      auNoise(s===14 ? .118 : .047, s%2 ? .07 : .135, 'highpass', 8100, 6200, w, 1, d);
+    if (!drop && bass !== null) {
+      const f = 46.25 * 2 ** (bass/12);
+      const len = s===0 ? .52 : .31;
+      auTone('sine', f, f, len, .84, w+.018, d);
+      auTone('triangle', f*2, f*2, len, .18, w+.018, d);
+    }
+    if (bar >= 4 && (s===2 || s===11 && part%2) && !drop) {
+      const notes = [[12,15,19],[12,19,22],[8,12,15],[10,14,17]][part];
+      for (const n of notes) {
+        const freq = 92.5 * 2**(n/12);
+        auTone('triangle', freq, freq, .42, .078, w, d);
+        if (bar >= 8) auTone('sine', freq*2, freq*2, .55, .038, w + 3*step, d);
+      }
+    }
+    MUSIC.next += step;
+    MUSIC.step = (s + 1) % 16;
+    if (!MUSIC.step) MUSIC.bar++;
   }
 }
 function musicStart() {
@@ -140,7 +180,7 @@ function say(text) {
     const v = vs.find((x) => /en[-_]GB/i.test(x.lang) && /male|daniel|george|arthur/i.test(x.name)) || vs.find((x) => /en[-_]GB/i.test(x.lang));
     if (!v) return; // only a British voice will do
     u.voice = v;
-    u.lang = 'en-GB'; u.rate = 1.02; u.pitch = 0.9; u.volume = 0.8;
+    u.lang = 'en-GB'; u.rate = 1.02; u.pitch = 0.9; u.volume = APP.set.master;
     ss.cancel(); ss.speak(u);
   } catch (e) { /* no voice, no problem */ }
 }

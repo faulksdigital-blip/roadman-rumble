@@ -1,28 +1,39 @@
-#!/usr/bin/env python3
-"""Concatenate src/*.js into one readable inline script inside template.html -> dist/index.html"""
-import glob, os, sys
+"""Bundle the client. Optional --portable PATH creates an offline solo edition."""
+from pathlib import Path
+from base64 import b64encode
+import argparse
 
-root = os.path.dirname(os.path.abspath(__file__))
-parts = []
-for f in sorted(glob.glob(os.path.join(root, 'src', '*.js'))):
-    parts.append(open(f, encoding='utf-8').read().rstrip() + '\n')
-body = '\n'.join(parts)
-assert '</script' not in body.lower(), 'script close tag inside JS'
-js = (
-    "function RR_MAIN() {\n'use strict';\nconst THREE = window.THREE;\n\n" + body + "}\n\n"
-    "// three.js comes from cdnjs; if that is blocked, try jsDelivr once before giving up\n"
-    "(function () {\n"
-    "  function fail() { var b = document.getElementById('boot'); if (b) b.innerHTML = '<b>The 3D library did not load.</b><span>Check your connection, then reload the page.</span>'; }\n"
-    "  if (window.THREE) { RR_MAIN(); return; }\n"
-    "  var s = document.createElement('script');\n"
-    "  s.src = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';\n"
-    "  s.onload = function () { if (window.THREE) RR_MAIN(); else fail(); };\n"
-    "  s.onerror = fail;\n"
-    "  document.head.appendChild(s);\n"
-    "})();\n"
-)
-tpl = open(os.path.join(root, 'template.html'), encoding='utf-8').read()
-assert '/*__GAME__*/' in tpl
-out = tpl.replace('/*__GAME__*/', js)
-open(os.path.join(root, '..', 'public', 'index.html'), 'w', encoding='utf-8').write(out)
-print('built', len(out), 'bytes;', out.count('\n'), 'lines')
+root = Path(__file__).resolve().parent
+public = root.parent / "public"
+parser = argparse.ArgumentParser()
+parser.add_argument("--portable", type=Path)
+args = parser.parse_args()
+def read(filename):
+    return filename.read_text(encoding="utf-8").rstrip() + "\n"
+
+body = "\n".join(read(p) for p in sorted((root/'src').glob("*.js")))
+assert "</script" not in body.lower()
+js = """function RR_MAIN() {
+'use strict';
+const THREE = window.THREE;
+""" + body + """}
+if (window.THREE) RR_MAIN();
+else document.getElementById("boot").textContent = "Missing 3D engine. Check the assets folder and reload.";
+"""
+css = "\n".join(read(root/p) for p in ["fonts.css", "menu.css", "hud.css"])
+tpl = read(root/'template.html')
+assert "/*__GAME__*/" in tpl and "/*__CSS__*/" in tpl
+page = tpl.replace("/*__CSS__*/", css).replace("/*__GAME__*/",js)
+out = public / "index.html"
+if args.portable:
+    out = args.portable
+    for asset in (public/"assets").iterdir():
+        name = 'assets/' + asset.name
+        if name not in page:
+            continue
+        mime = {'.webp':'image/webp', '.woff2':'font/woff2', '.js':'text/javascript'}[asset.suffix]
+        page = page.replace(name, 'data:' + mime + ';base64,' + b64encode(asset.read_bytes()).decode('ascii'))
+    licenses = "\n".join(read(p) for p in sorted((public/'assets').glob('*-LICENSE.txt')))
+    page += '<!--\n' + licenses.replace('--','—') + '-->\n'
+out.write_bytes(page.encode('utf8'))
+print(out.name, out.stat().st_size, 'bytes')
