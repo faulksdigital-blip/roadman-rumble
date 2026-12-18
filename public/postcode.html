@@ -28,41 +28,12 @@ button:hover{color:var(--heat)}button:active{transform:translateY(1.5px)}
 .portrait,.noise{position:absolute;inset:0;z-index:-1}
 .portrait{background:linear-gradient(90deg,#070c11fa,#07111c9c 29%,transparent 56%),linear-gradient(0deg,#05080eaa,transparent 24%),var(--portrait) center 40%/cover}
 .noise{opacity:.16;mix-blend-mode:soft-light;background:repeating-linear-gradient(transparent 0 2px,#010916 2px 3px)}
-.station,.footer,.talent,.tools{position:absolute;display:flex;align-items:center}
-.station,.footer,#hero{left:6.3vw}
-.station{top:5.9vh;gap:.83em;font:700 1.86em/1 var(--font);letter-spacing:.14em}
-.station i{height:.72em;width:.72em;border-radius:50%;background:var(--heat);box-shadow:0 0 1.1em #ff632b99}
-.station em{color:var(--heat);font-style:normal;letter-spacing:.09em}
-.station span{width:3.9em;height:1px;background:#efe5dba6}
-#hero{position:absolute;top:13.1vh;width:48em}
 h1{width:max-content;padding-right:.05em;font:400 14.28em/.965 var(--title);letter-spacing:-.024em;margin:0;text-transform:uppercase;transform:scaleX(.932);transform-origin:left}
 .print{width:max-content}.print+.print{font-size:1.259em;line-height:.955}
-h1,.subtitle{-webkit-mask-image:var(--dust,none);mask-image:var(--dust,none)}
-.subtitle{display:flex;gap:.37em;align-items:center;justify-content:space-between;text-transform:uppercase;color:var(--heat);font:800 3.62em/1 var(--font);letter-spacing:.077em;width:13.46em;margin-top:.26em}
-.subtitle svg{width:1.36em;height:.95em;margin-right:-.18em}.subtitle i{flex:1;height:.098em;background:var(--heat)}
-.intro{font-size:2.32em;line-height:1.23;letter-spacing:.012em;color:#dddeda;margin-top:1.25em;font-weight:500}
-.intro b{color:var(--white);font-weight:700}
-.selector{display:flex;align-items:center;width:44.9em;padding:1.18em 0;margin-top:1.52em;border-top:1px solid #e4dbcb5c}
-.selector span,.selector button{font:700 2.13em/1 var(--font);letter-spacing:.08em;text-transform:uppercase}.selector span{margin-right:auto;color:#c3c5c6}
-.selector button:not(#difficulty){font:500 3.4em/.86 Arial;color:var(--heat);width:.83em;padding-bottom:.16em}
-.selector button:not(#difficulty):hover{color:var(--white)}#difficulty{min-width:5.35em}
+h1{-webkit-mask-image:var(--dust,none);mask-image:var(--dust,none)}
 .prime{font:400 3.43em/1 var(--title);letter-spacing:.025em;background:var(--heat);color:#090e11;padding:.64em .79em .62em;display:flex;align-items:center;justify-content:center;position:relative}
 #radio.behindMap,#radio.offAir{visibility:hidden}
-#delivery{width:8.84em;justify-content:space-between;white-space:nowrap;padding-inline:.56em}#delivery svg{width:1.1em}#delivery:disabled{cursor:wait;opacity:.8}
 .prime:hover{background:var(--white);color:var(--night)}.prime svg{transition:transform .16s}.prime:hover svg{transform:translateX(.16em)}
-#delivery small{font:700 .42em/1 var(--font);letter-spacing:.035em;margin:0 auto 0 .7em}
-.extras{display:flex;gap:1.1em;margin-top:1em;width:44.9em}.extras button,#studio{flex:1;display:grid;justify-items:start;align-content:center;gap:.48em;border:1px solid #edece380;background:#0d141bc7;min-width:0;padding:0 .97em;height:7.44em}
-.extras span,#studio span{font:400 2.18em/1 var(--title);letter-spacing:.02em}
-.extras b,#studio b{font:700 1.28em/1 var(--font);letter-spacing:.035em;white-space:nowrap;color:#bcbec0}
-.extras button:hover,#studio:hover{border-color:var(--heat);background:#131e26}
-nav{display:flex;justify-content:space-between;width:44.9em;margin-top:1.23em}nav button{font-size:2.05em;letter-spacing:.045em;padding:.45em 0;font-weight:700}
-.footer{bottom:4.5vh;font:600 1.66em/1 var(--font);letter-spacing:.16em;gap:1em;color:#c1c6c7}
-.record{width:3.6em;height:1em;background:repeating-linear-gradient(to right,#ff6b2c 0 .165em,transparent .165em .32em);clip-path:polygon(0 46%,4% 35%,10% 32%,16% 12%,22% 44%,34% 0,48% 24%,53% 9%,69% 41%,80% 15%,86% 0,91% 32%,100% 18%,100% 74%,92% 68%,85% 99%,81% 90%,67% 57%,56% 95%,50% 74%,37% 88%,30% 61%,18% 100%,14% 72%,5% 80%,0 60%)}
-.talent{right:4.8vw;bottom:4.3vh;text-shadow:0 .23em .6em #000;flex-direction:column;align-items:flex-end}
-.talent span{font-size:1.8em;font-weight:700;letter-spacing:.18em;color:var(--artist);text-transform:uppercase}
-.talent b{font:400 4.8em/1.33 var(--title);text-transform:uppercase}
-.tools{right:4.8vw;top:4.7vh;gap:1.04em}
-.tools button{width:5.35em;height:5.35em;display:grid;place-items:center;border:1px solid #ffffff66;background:#07101994}
 .tools svg{width:55%;stroke:currentColor;stroke-width:2;fill:none}.silent,.mute .loud{display:none}.mute .silent{display:block}
 #panel{display:grid;place-items:center;background:#050911c9;backdrop-filter:blur(8px);font-size:min(1vh,1.5vw)}
 article{background:#0e141bf7;padding:4em 4.75em 4.45em;border-top:.38em solid var(--heat);width:53em;box-shadow:0 2em 6em #02070e66;max-height:98vh;overflow:auto}
@@ -77,20 +48,7 @@ article .prime{width:100%;margin:1em 0 .1em;font-size:3.14em}
 #options input{accent-color:var(--heat);width:36%;margin-left:auto;cursor:pointer}
 #options label span{width:2.1em;text-align:right}
 #options label{padding-block:.425em}
-[data-edition="jam"] .extras,[data-edition="jam"] #practice{display:none}
-.scoreguide{display:none}
-[data-edition="jam"] .scoreguide{display:flex;width:44.9em;justify-content:space-between;align-items:center;margin-top:2em;border-block:1px solid #e4dbcb5c;padding:1.25em 0}
-.scoreguide span{display:flex;align-items:center;gap:.48em;color:#e9e5dc;text-transform:uppercase;font:700 1.92em/1 var(--font);letter-spacing:.025em}
-.scoreguide b{font:400 1.37em/1 var(--title);color:#ffce6b}
-.throwcue{display:none;font:700 1.78em/1.25 var(--font);color:#d5d7d7;letter-spacing:.024em;text-transform:uppercase}
-[data-edition="jam"] nav{align-items:center}
-[data-edition="jam"] .throwcue{display:block;color:#ffce6b}
 #fail{position:fixed;bottom:0;width:100%;text-align:center;padding:1em;background:#721910;color:white}
-@media(max-aspect-ratio:4/3){.portrait{background-position:60% center}.station,.footer,#hero{left:4.2vw}}
-@media(min-aspect-ratio:21/10){.portrait{background-size:cover,cover,auto 118%;background-position:center,center,right 33%;background-repeat:no-repeat}.portrait:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#080f15 0%,#080f15 22%,transparent 51%)}}
-@media(max-aspect-ratio:1/1){#lobby{font-size:min(.88vh,1.48vw)}.talent{bottom:11vh}.portrait{background-position:66% center}}
-
-/* Four sleeves in the bottom right, with the selected cover at full bleed. */
 [data-act=pullup]{--portrait:url('assets/rd-mc.webp');--crop:60% 0%}
 [data-act=deal]{--portrait:url('assets/deal.webp');--crop:71% 8%}
 [data-act=arry]{--portrait:url('assets/arry.webp');--crop:70% 10%}
@@ -104,7 +62,6 @@ body:is([data-act=pullup],[data-act=kez]) .portrait:after{content:'';position:ab
 #lineup button{width:8.4em;height:8.4em;background:#17202a var(--portrait) var(--crop)/335% auto;border:.18em solid #c8c8c56b;filter:saturate(.47) brightness(.74);transition:transform .16s,filter .16s}
 #lineup button:hover,#lineup [aria-pressed=true]{transform:translateY(-.48em);filter:none}
 #lineup [aria-pressed=true]{border-color:var(--artist);box-shadow:0 0 0 .16em var(--artist),0 .32em 1.38em #010308b8}
-.talent [data-kit]{letter-spacing:.1em;font-size:1.87em;font-weight:700;text-shadow:0 .1em .3em #000;line-height:1.55}
 [data-kit]:hover{color:var(--artist)}
 #panel.showKit{background:linear-gradient(90deg,#070d14 3%,#080e16de 36%,#080d1680 57%,transparent 74%),var(--portrait) center 39%/cover;place-items:center start}
 #kit{margin-left:6.3vw;width:63em;background:none;padding:1.5em 0;box-shadow:none;border:none}
@@ -157,57 +114,18 @@ body:is([data-act=pullup],[data-act=kez]) .portrait:after{content:'';position:ab
 @keyframes news{0%{opacity:0;transform:translateX(4em)}9%,88%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-1em)}}
 @media(max-aspect-ratio:5/4){#radio{top:12vh;right:4.8vw}#radio.outro{display:none}.talent{bottom:4vh}#kit{width:58em}}
 @media(prefers-reduced-motion:reduce){#fmIcon i,#radio.broadcast{animation:none!important;transform:none}}
-
-.startrow{display:flex;gap:1.1em;width:44.9em}
-#studio{height:auto;justify-items:center;gap:.65em;align-content:center;border-color:#edc976aa}
-#studio span{color:#ffce6b}#studio b{font-size:1.48em;color:#f6f1e3}
-#studio:hover{background:#3d311e;border-color:#ffce6b}
-#delivery small{font-size:.445em;letter-spacing:.02em}
-#delivery svg{width:.9em}
-.extras button{padding-inline:.72em;height:6.86em}
-.extras span{font-size:2.02em;white-space:nowrap}.extras b{font-size:1.34em}
-#trial span{font-size:1.91em}#trial b{font-size:1.26em}
-#lapTime{letter-spacing:0}
 #help .prime{margin-top:.8em}
-.subtitle{white-space:nowrap;color:#ffca62}
-.subtitle i{background:currentColor;height:.065em}
-.single{flex:none;width:.94em;height:.94em;border-radius:50%;position:relative;background:radial-gradient(circle,#080f19 6%,#ff883b 9% 22%,transparent 25%),repeating-radial-gradient(circle,#5c2f0c5c 0 2%,transparent 2% 9%),conic-gradient(from 37deg,#eea12b,#fff5c0 10%,#c47719 20%,#ffbf33 45%,#ffebac 58%,#c8811b 69%,#eea12b);border:.036em solid #ffdc87;animation:pressing 4s linear infinite}
-@keyframes pressing{to{transform:rotate(1turn)}}
+@keyframes fadeUp{from{opacity:0;translate:0 .45em}to{opacity:1;translate:0 0}}
 @keyframes printIn{from{clip-path:inset(0 102% 0 0);translate:-.38em 0}to{clip-path:inset(0 -4% 0 0);translate:0 0}}
-@keyframes fadeUp{from{opacity:0;translate:0 .55em}to{opacity:1;translate:0 0}}
-@media(prefers-reduced-motion:no-preference){
- .print,.subtitle{animation:printIn .46s cubic-bezier(.14,.7,.2,1) backwards}.print+.print{animation-delay:.068s}.subtitle{animation-delay:.16s}
- .intro,.selector,.startrow,.extras,nav,.talent,article{animation:fadeUp .29s ease-out backwards}
- .intro{animation-delay:.14s}.selector{animation-delay:.2s}.startrow,.talent{animation-delay:.23s}.extras,nav{animation-delay:.27s}
-}
-@media(prefers-reduced-motion:reduce){.single{animation:none}}
-
-#onlineBar{display:flex;align-items:center;gap:.86em;width:44.9em;padding:.73em 0;margin-bottom:.32em;border-top:1px solid #97ebed55}
-#onlineBar input{font:700 1.86em/1 var(--font);padding:.38em .48em;color:#faf9f2;background:#0a101abc;border:1px solid #91a7ad99;width:6.6em;min-width:0}
-#onlineHint{flex:1;color:#8de4ed;text-transform:uppercase;font:700 1.55em/1.12 var(--font);letter-spacing:.055em}
-#quickPlay{font:700 1.6em/1 var(--font);color:#f7f6ed;text-decoration:underline;text-underline-offset:.18em}
-#invite{font:700 1.78em/1 var(--font);color:#ffcd64;letter-spacing:.055em}
-body[data-online] .extras{margin-top:.72em}
-body[data-online] .extras button{height:5.65em}
-body[data-online] .selector{margin-top:.66em;padding:.65em 0}
-body[data-online] nav{margin-top:.54em}
 #onlineNote{white-space:pre-line;text-align:right;line-height:1.25;position:fixed;pointer-events:none;top:.7em;right:1.3em;color:#adf0f7;text-shadow:0 1px 4px #111;background:#061017ac;padding:.42em .67em;letter-spacing:.085em;text-transform:uppercase;font:700 clamp(12px,1.62vh,18px)/1 var(--font)}
 body.linked #panel{z-index:6}
 body.linked #copyRoom{color:#87e8f9}
 body.linked #pause h2{font-size:6.8em}
-/* Friends can pick either crew before the clock starts. */
-#onlineBar input{min-width:0;width:7em}
-#onlineBar #joinCode{width:5.55em;letter-spacing:.06em;text-transform:uppercase;text-align:center}
-#joinCode::placeholder{color:#e2e5dcac}
-#onlineBar button{font:700 1.87em/1 var(--font);letter-spacing:.045em;border:1px solid #a4c2c65e;padding:.42em .56em}
-#onlineBar #invite{flex:1;background:#8de4ed;color:#06161c;border-color:transparent;white-space:nowrap}
-#onlineBar #invite:hover,#onlineBar button:hover,#partyCopy:hover{background:var(--white);color:#141619}
-#onlineHint:not([hidden]),#quickPlay:not([hidden]){display:inline-block;margin:0 .5em .6em 0}
 body.inRoom #lobby>:not(.portrait,.noise),body.inRoom #radio{visibility:hidden}
 #crewRoom{position:fixed;inset:0;z-index:8;font-size:min(1vh,.72vw);background:linear-gradient(90deg,#060d14 0%,#060d14f2 34%,#060d14c4 59%,transparent 83%),linear-gradient(0deg,#070c13ef,transparent 40%);display:grid;align-content:center;padding:0 5vw;overflow:auto}
 .roomHead{position:absolute;top:4.2vh;left:5vw;right:5vw;display:flex;align-items:center;gap:2.4em}
 .roomHead button{font:700 2em/1 var(--font);letter-spacing:.06em}
-.roomHead span,.roomHead label,.ticket small,#partyRole{letter-spacing:.16em;font:700 1.65em/1 var(--font);color:#d1d6d8}
+.roomHead span,.roomHead label,.ticket small{letter-spacing:.16em;font:700 1.65em/1 var(--font);color:#d1d6d8}
 .roomHead i{display:inline-block;width:.56em;height:.56em;margin-right:.37em;border-radius:50%;background:var(--heat);box-shadow:0 0 .5em #f6481a}
 .roomHead label{margin-left:auto;background:#060d14cf;padding:.38em .5em .38em .8em}
 #roomName{background:#0f1b24;border:1px solid #66727b;color:var(--white);font:700 1.26em/1 var(--font);width:8em;padding:.25em .45em}
@@ -220,7 +138,7 @@ body.inRoom #lobby>:not(.portrait,.noise),body.inRoom #radio{visibility:hidden}
 #partyCopy{background:#ffc462;color:#101820;font:700 2.05em/1 var(--font);letter-spacing:.035em;padding:.8em 1em;margin-left:1em}
 .roomStrip{justify-content:space-between;border-bottom:1px solid #ffffff36;margin:1em 0 1.35em;padding-bottom:1.25em}
 #partyHint{font:600 2.12em/1.1 var(--font);color:#dedfd8}
-#partyCount,#botNote{font:700 1.77em/1.15 var(--font);letter-spacing:.08em;text-transform:uppercase;color:#c6d0d2}
+#partyCount{font:700 1.77em/1.15 var(--font);letter-spacing:.08em;text-transform:uppercase;color:#c6d0d2}
 .sides{display:grid;grid-template-columns:1fr 1fr;gap:2.2em}
 .sides section{--crew:#64e1f3;min-width:0}
 #sideB{--crew:#ff7661}
@@ -246,53 +164,199 @@ body.inRoom #lobby>:not(.portrait,.noise),body.inRoom #radio{visibility:hidden}
 .roomActions div{display:grid;gap:.45em;margin-left:.75em}
 #partyStatus{font-size:2.18em;line-height:1.05}
 #partyAct{position:absolute;right:4.6vw;bottom:8vh;text-align:right;width:min(34em,24vw);text-shadow:0 .2em .8em #000}
-#partyRole{color:var(--artist);text-transform:uppercase}
 #partyHero{display:block;font-size:4.5em;line-height:1.2;margin:.19em 0}
-#partySkill{font:600 2.04em/1.17 var(--font)}
 @media(max-aspect-ratio:4/3){.roomMain{width:100%}#partyAct{display:none}#crewRoom{font-size:min(.97vh,.92vw)}}
+
+/* Home, match setup and player records share one sleeve of artwork. */
+#lobby{--edge:6.3vw;--hair:1px solid #e4e9ee38;background:#070c11}
+.page{width:51em;position:absolute;left:var(--edge);top:50%;transform:translateY(-50%)}
+#hero{width:46em}
+h1{font-size:13.4em;line-height:.98;transform:scaleX(.985)}
+.print+.print{color:var(--heat);font-size:1.22em}
+#modes{display:grid;justify-items:start;margin:5.5em 0 4.6em;gap:.1em}
+#modes button{display:flex;align-items:center;justify-content:space-between;font:400 3.58em/1.05 var(--title);letter-spacing:.008em;min-height:1.72em;transition:color .14s,transform .14s}
+#modes .featured{background:var(--heat);color:var(--night);width:100%;font-size:3.78em;min-height:2.02em;padding:0 .51em;margin-bottom:.46em}
+#modes .featured:hover,#modes .featured:focus-visible{background:var(--white)}
+#modes .featured span{font:800 .66em/1 var(--font);border-left:1px solid #1a120d85;padding-left:.75em}
+#modes button:not(.featured):is(:focus-visible,:hover){color:var(--heat);transform:translateX(.2em)}
+[data-edition=jam] #modes button:nth-child(n+3){display:none}
+.links,#friends,.tools,#profileLink,#prevPage,#joinBar,#launch,.identity{display:flex;align-items:center;gap:3em}
+.page button:not(.prime,[data-mode],[data-act],[data-level]),#profileLink,#prevPage{font:700 2.35em/1.2 var(--font);letter-spacing:.035em;padding:.42em 0}
+#hero .links{border-top:var(--hair);padding-top:1.45em;justify-content:space-between}
+#profileLink,#prevPage{position:absolute;top:4.5vh;height:1.95em;gap:.45em;text-shadow:0 1px 6px #030609}
+#profileLink{right:4.8vw}
+#prevPage{left:var(--edge)}
+#profileLink svg,#prevPage svg{width:1.14em;stroke:currentColor;stroke-width:2;fill:none}
+.tools{position:absolute;right:4.8vw;bottom:4.5vh;gap:.7em}
+.tools button{width:4.9em;height:4.9em;display:grid;place-items:center;background:#050c13b8}
+#lobby:not([hidden])~#radio:not(.broadcast){top:auto;bottom:4.5vh;right:calc(4.8vw + 11.2em);height:4.9em;background:#050c13b8;border:0;width:29em}
+#lobby:not([hidden])~#radio #fmState,.broadcast .fmKey{display:none}
+#lobby:not([hidden])~#radio #fmTitle{font-size:2em}
+#lobby:has(.page:not(#hero,[hidden])) .portrait:before{background:linear-gradient(90deg,#050b11e6,#050b1199 36%,transparent 68%)}
+.page h2{font-size:6.6em;margin:0 0 .23em;white-space:nowrap}
+.page p,#lapTime{font:500 2.56em/1.22 var(--font);margin:.52em 0 1.35em;color:#d8d9d5}
+#lapTime{color:var(--heat);font-weight:700}
+.page p:empty{display:none}
+#lineup{gap:1.2em;margin:4.2em 0 1.85em}
+#lineup button{height:10.5em;width:10.5em}
+#lineup [aria-pressed=true]{border-color:var(--heat);box-shadow:0 0 0 .12em var(--heat)}
+.identity{justify-content:space-between;margin-bottom:2.4em}
+#actName{font:400 3.9em/1.25 var(--title);text-transform:uppercase}
+#billing{display:block;color:#cbd1d0;font-size:2.16em}
+#setup .identity button{border-bottom:1px solid currentColor;padding:.12em 0}
+.selector,#onlineBar{display:flex;align-items:center;border-top:var(--hair);height:6.5em}
+.selector span,#onlineBar label,#botSetting{margin-right:auto;text-transform:uppercase;font:700 2.28em var(--font);letter-spacing:.04em}
+.selector button[data-level]{font:500 3.9em/1 var(--font);width:1em}
+#difficulty{min-width:5em}
+#lobby input,#roomLevel{border:1px solid #ffffff52;background:#0c141ee3;color:var(--white);font:600 2.4em/1 var(--font);border-radius:0;padding:.39em .62em;min-width:0}
+#playerName{width:9em;text-align:right}
+#launch{margin-top:3em;gap:3em}
+#launch .prime,#auth .prime,#guestPrompt .prime{min-width:8em;font-size:3.24em}
+#friends,#joinBar{margin-top:1.5em}
+#joinCode{width:10em;text-transform:uppercase;letter-spacing:.12em}
+#setup #joinFriends,#setup #onlineHint,#profileError,#authError{color:#ff955b}
+#account{width:44em}
+#auth label{display:block;margin-top:1em}
+#auth label{font-size:2.4em}
+#auth input{display:block;width:100%;margin-top:.38em;font-size:1.05em;padding:.6em}
+#auth .links,#guestPrompt .links{margin-top:3em}
+#auth p{font-size:2.1em;margin-top:.95em}
+.page h3{margin:1em 0 .55em;font:700 2.45em/1 var(--font);letter-spacing:.06em;text-transform:uppercase;color:#ff854a}
+.page dl{display:grid;grid-template-columns:auto 1fr;margin:0}
+.page dt,.page dd,#standings li{font:600 2.52em/1.15 var(--font);padding:.45em 0;border-bottom:var(--hair)}
+.page dd{text-align:right;margin:0}
+#profile #signOut{font-size:2em;margin-top:.65em}
+#ranks button[aria-pressed=true]{border-bottom:.16em solid var(--heat)}
+#standings{padding:0;margin:1.2em 0 0;max-height:55em;overflow:auto}
+#standings li{display:grid;grid-template-columns:2em 1fr auto}
+#standings li span:first-child{color:#b5bdc4}
+#standings li.mine{color:#ff955b}
+#botSetting{font-size:2em}
+#roomLevel{font-size:1.03em;margin-left:.6em;cursor:pointer}
+#roomLevel:disabled{opacity:1;appearance:none;border:none;color:#ddd;cursor:default}
+#partyCopy{background:var(--heat)}
+#partyCopy:hover{background:var(--white)}
+
+#partyHero{font-size:4em}
+#partyAct{bottom:6vh}
+#crewRoom .roomSeat{height:8.9em}
+@media (max-aspect-ratio: 5/4){
+ #lobby{--edge:5vw;font-size:min(1vh,1.23vw)}
+ #lobby .portrait:before{background:linear-gradient(90deg,#060a10e6,transparent 90%)}
+ #lobby:not([hidden])~#radio:not(.broadcast){font-size:min(1vh,1.15vw)}
+ #partyAct{display:none}
+}
+@media(max-aspect-ratio:1/1){
+ #lobby{font-size:min(.93vh,1.83vw);--edge:6vw}
+ #lobby .portrait:before,#lobby:has(.page:not(#hero,[hidden])) .portrait:before{background:linear-gradient(90deg,#040912ed,#04091269)}
+ #lobby .page{width:46em}
+ #lobby:not([hidden])~#radio:not(.broadcast){font-size:1.6vw;left:var(--edge);right:auto}
+ #profileLink,#prevPage{top:2.2vh}
+ .tools,#lobby:not([hidden])~#radio:not(.broadcast){bottom:2.2vh}
+ #crewRoom{font-size:1.07vw}
+ #crewRoom .roomMain{width:84em}
+ #crewRoom .roomSeat i{width:6em;height:6em}
+ #crewRoom .roomSeat{padding-right:.5em}
+}
+@media(prefers-reduced-motion:no-preference){
+ .print{animation:printIn .36s ease-out backwards}
+ .print+.print{animation-delay:.055s}
+ #modes,.page:not(#hero)>*,article{animation:fadeUp .2s ease-out backwards}
+}
+
+.roomSeat.empty b{font-size:3em}
+#readyUp[aria-pressed=true]:hover{background:#183329;color:#bcffca}
+#lobby .page input:focus-visible,#roomLevel:focus-visible{outline:2px solid var(--white);outline-offset:2px}
 </style>
 </head>
 <body data-act="pullup">
 <canvas id="street"></canvas><div id="vignette"></div><canvas id="hud"></canvas>
-<main id="lobby">
+<main id="lobby" inert>
  <div class="portrait"></div><div class="noise"></div>
- <div class="station"><i></i><b>RINSE OUT</b> <em>106.6 FM</em><span></span>PECKHAM &nbsp; / &nbsp; SE15</div>
- <div id="hero">
+ <section id="hero" class="page">
    <h1 aria-label="Roadman Rumble"><div class="print">Roadman</div><div class="print">Rumble</div></h1>
-   <div class="subtitle"><i></i><span class="single"></span>Recorded Delivery<i></i></div>
-   <div class="intro"><b>Drop a rival. Grab their vinyl.</b><br>Throw it through a lit window to score.</div>
+   <nav id="modes" aria-label="Game modes">
+    <button data-mode="delivery" class="featured">Recorded Delivery <span>4v4</span></button>
+    <button data-mode="studio">Soundcheck</button>
+    <button data-mode="play">Knockout</button>
+    <button data-mode="trial">Time Trial</button>
+    <button data-mode="practice">Free Run</button>
+   </nav>
+   <nav class="links">
+    <button id="careerLink">Career</button><button id="boardLink" hidden>Leaderboards</button><button data-options>Settings</button>
+   </nav>
+ </section>
+ <button id="profileLink" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg><span>Sign in</span></button>
+ <button id="prevPage" hidden><svg viewBox="0 0 24 24"><path d="M21 12H3l8-8M3 12l8 8"/></svg>Back</button>
+ <section id="setup" class="page" hidden>
+   <h2 id="modeTitle"></h2>
+   <p id="brief"></p>
+   <div class="talent">
+    <div id="lineup" role="group" aria-label="Choose character">
+     <button data-act="pullup" aria-label="MC Pull-Up"></button>
+     <button data-act="deal" aria-label="Lil Meal Deal"></button>
+     <button data-act="arry" aria-label="’Arry the ’Ammer"></button>
+     <button data-act="kez" aria-label="Kez"></button>
+    </div>
+    <div class="identity"><div><b id="actName"></b><span id="billing"></span></div><button data-kit>Abilities</button></div>
+   </div>
+   <div id="lapTime" hidden></div>
    <div class="selector"><span>Difficulty</span><button data-level="-1" aria-label="Lower difficulty">‹</button><button id="difficulty">Standard</button><button data-level="1" aria-label="Higher difficulty">›</button></div>
    <div id="onlineBar" hidden>
-    <input id="playerName" aria-label="Player name" maxlength="14" autocomplete="off" spellcheck="false">
-    <button id="invite">Create lobby</button>
-    <input id="joinCode" aria-label="Lobby code" placeholder="Code" maxlength="8" autocomplete="off" spellcheck="false">
-    <button id="joinFriends">Join</button>
+    <label for="playerName">Player name</label><input id="playerName" maxlength="14" autocomplete="off" spellcheck="false">
    </div>
-   <div id="onlineHint" hidden role="status"></div><button id="quickPlay" hidden>Quick play</button>
-   <div class="startrow">
-    <button class="prime" id="delivery" disabled><span id="playlabel">Tuning in…</span><small>vs AI &nbsp; / &nbsp; 4 min</small><svg viewBox="0 0 50 20"><path d="M1 10H46M36 1L46 10L36 19" stroke="currentColor" stroke-width="3" fill="none"/></svg></button>
-    <button id="studio" disabled><span>Soundcheck</span><b>Throw practice</b></button>
+   <div id="launch">
+    <button class="prime" id="delivery" disabled><span id="playlabel">Play 4v4</span></button>
+    <button class="prime" id="studio" hidden>Start practice</button>
+    <button class="prime" id="play" hidden>Start match</button>
+    <button class="prime" id="trial" hidden>Start run</button>
+    <button class="prime" id="practice" hidden>Start run</button>
+    <button data-info>How to play</button>
    </div>
-   <div class="extras">
-     <button id="battle" disabled><span>5v5</span><b>Postcode Wars</b></button>
-     <button id="play" disabled><span>Knockout</span><b>12 KOs</b></button>
-     <button id="trial"><span>Time trial</span><b id="lapTime">13 gates</b></button>
-     <button id="rewind" disabled><span>Rewind</span><b>Ghost run</b></button>
+   <div id="friends" hidden>
+    <button id="invite">Create lobby</button><button id="showJoin">Join lobby</button>
+    <button id="quickPlay" hidden>Quick play</button>
    </div>
-   <div class="scoreguide"><span><b>+1</b> knockout</span><span><b>+3</b> per record</span><span>First to <b>120</b></span></div>
-   <nav><button id="practice">Free run</button><span class="throwcue">F / Middle mouse</span><button data-info>How to play</button><button data-options>Settings</button></nav>
- </div>
- <div class="talent">
-   <span id="billing">Assault &nbsp; / &nbsp; 125 HP</span><b id="actName">MC Pull-Up</b>
-   <div id="lineup" role="group" aria-label="Choose your hero">
-    <button data-act="pullup" aria-label="MC Pull-Up"></button>
-    <button data-act="deal" aria-label="Lil Meal Deal"></button>
-    <button data-act="arry" aria-label="’Arry the ’Ammer"></button>
-    <button data-act="kez" aria-label="Kez"></button>
+   <div id="joinBar" hidden>
+    <input id="joinCode" aria-label="Lobby code" placeholder="Lobby code" maxlength="8" autocomplete="off" spellcheck="false">
+    <button id="joinFriends">Join</button><button id="cancelJoin">Cancel</button>
    </div>
-   <button data-kit>View abilities &nbsp; ↗</button>
- </div>
- <div class="footer"><span class="record"></span><span id="best">PALMER STREET &nbsp; / &nbsp; SOUTH LONDON</span></div>
+   <p id="onlineHint" hidden role="status"></p>
+ </section>
+ <section id="profile" class="page" hidden>
+  <h2>Career</h2>
+  <div id="guestPrompt" hidden>
+   <p>Sign in to track your 4v4 matches.</p>
+   <div class="links"><button id="registerLink" class="prime">Create account</button><button id="loginLink">Sign in</button></div>
+  </div>
+  <div id="careerStats" hidden>
+   <h3 id="careerName"></h3>
+   <dl id="careerRows"></dl>
+   <button id="signOut">Sign out</button>
+  </div>
+  <p id="profileError" role="status"></p>
+  <h3>On this device</h3>
+  <dl id="personal"></dl>
+ </section>
+ <section id="account" class="page" hidden>
+  <h2 id="accountTitle">Sign in</h2>
+  <form id="auth">
+   <label>Player name<input name="username" required minlength="3" maxlength="14" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+   <label>Password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="current-password"></label>
+   <p id="requirements" hidden>Public name, 3–14 letters, numbers or underscores. Use at least 12 characters for your password.</p>
+   <p id="authError" role="alert"></p>
+   <div class="links"><button type="submit" class="prime">Sign in</button><button id="switchAuth" type="button">Create account</button></div>
+  </form>
+ </section>
+ <section id="board" class="page" hidden>
+  <h2>Leaderboards</h2>
+  <h3>Quick play</h3>
+  <div class="links" id="ranks">
+   <button data-sort="wins">Wins</button><button data-sort="kos">Knockouts</button><button data-sort="records">Vinyl delivered</button>
+  </div>
+  <ol id="standings"></ol>
+  <p id="boardNote" role="status"></p>
+ </section>
  <div class="tools">
   <button id="audio" title="Toggle sound" aria-label="Toggle sound"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path class="loud" d="M15 8Q19 12 15 16M18 5Q25 12 18 19"/><path class="silent" d="M16 9L22 15M22 9L16 15"/></svg></button>
   <button data-screen title="Fullscreen" aria-label="Toggle fullscreen"><svg viewBox="0 0 24 24"><path d="M4 10V4H10M14 4H20V10M4 14V20H10M14 20H20V14"/></svg></button>
@@ -301,31 +365,31 @@ body.inRoom #lobby>:not(.portrait,.noise),body.inRoom #radio{visibility:hidden}
 <section id="crewRoom" hidden aria-label="Friends lobby">
  <header class="roomHead">
   <button id="leaveRoom">‹ &nbsp; Leave lobby</button>
-  <span><i></i> RECORDED DELIVERY &nbsp; / &nbsp; PRIVATE 4V4</span>
-  <label>YOUR NAME <input id="roomName" maxlength="14" aria-label="Your name in the lobby" autocomplete="off" spellcheck="false"></label>
+
+  <label>Name <input id="roomName" maxlength="14" aria-label="Player name" autocomplete="off" spellcheck="false"></label>
  </header>
  <div class="roomMain">
   <div class="roomTop">
-   <h2>Crew lobby</h2>
+   <h2>Private lobby</h2>
    <div class="ticket"><small>LOBBY CODE</small><strong id="partyCode">········</strong></div>
    <button id="partyCopy">Copy invite</button>
   </div>
-  <div class="roomStrip"><span id="partyHint" role="status">Connecting…</span><b id="partyCount"></b></div>
+  <div class="roomStrip"><label id="botSetting">Bot difficulty <select id="roomLevel" disabled><option>Casual</option><option>Standard</option><option>Hard</option></select></label><span id="partyHint" role="status">Connecting…</span><b id="partyCount"></b></div>
   <div class="sides">
    <section id="sideA" aria-label="Rinse Out">
-    <h3>RINSE OUT <span>106.6 FM</span></h3>
+    <h3>RINSE OUT</h3>
    </section>
    <section id="sideB" aria-label="Dead Air">
-    <h3>DEAD AIR <span>108.0 FM</span></h3>
+    <h3>DEAD AIR</h3>
    </section>
   </div>
   <div class="roomActions">
    <button class="prime" id="readyUp" disabled>Ready up</button>
    <button class="prime" id="startParty" disabled>Start 4v4</button>
-   <div><strong id="partyStatus" aria-live="polite"></strong><span id="botNote"></span></div>
+   <div><strong id="partyStatus" aria-live="polite"></strong></div>
   </div>
  </div>
- <div id="partyAct" hidden><b id="partyRole"></b><strong id="partyHero"></strong><span id="partySkill"></span></div>
+ <div id="partyAct" hidden><strong id="partyHero"></strong></div>
 </section>
 <aside id="mic" hidden role="status" aria-live="polite" aria-atomic="true">
  <header><span id="micStatus">On air</span><span id="micStation">Rinse Out 106.6</span><i id="micMeter" aria-hidden="true"></i></header>
@@ -347,7 +411,7 @@ body.inRoom #lobby>:not(.portrait,.noise),body.inRoom #radio{visibility:hidden}
   <h2 id="kitName"></h2>
   <p id="oneLiner"></p>
   <div id="kitList"></div>
-  <div class="kitActions"><button id="kitPlay" class="prime">Play 4v4</button><button data-back>‹ &nbsp; Back</button></div>
+  <div class="kitActions"><button class="prime" data-back>Back</button></div>
  </article>
  <article id="pause" hidden>
   <div class="eyeline" id="roomInfo">106.6 FM &nbsp; / &nbsp; Palmer Street</div>
@@ -355,13 +419,13 @@ body.inRoom #lobby>:not(.portrait,.noise),body.inRoom #radio{visibility:hidden}
   <button id="copyRoom" class="row" hidden>Copy invite</button>
   <button class="prime" id="resume">Resume</button>
   <button id="resumeMatch" class="row" hidden>Play 4v4</button>
-  <button class="row" data-kit>View abilities</button><button class="row" data-info>How to play</button><button class="row" data-options>Settings</button>
+  <button class="row" data-kit>Abilities</button><button class="row" data-info>How to play</button><button class="row" data-options>Settings</button>
   <button class="row" data-screen>Fullscreen</button>
   <button class="row" data-again>Restart</button><button class="row" data-home>Main menu</button>
  </article>
  <article id="help" hidden>
-  <div class="eyeline">RINSE OUT &nbsp; / &nbsp; 106.6 FM</div><h2>How to play</h2>
-  <p id="rules">Each knockout scores 1 point. Run over gold records to collect them. Throw your whole stack through either lit studio window for 3 points per record. Rivals can intercept it. First to 120 wins, or lead after four minutes.</p>
+  <h2>How to play</h2>
+  <p id="rules">Grab dropped vinyl and throw it through either lit window. Each record scores 3 points. Each knockout scores 1. Reach 120 or lead after four minutes.</p>
   <div class="bind"><b>WASD &nbsp; + &nbsp; Mouse</b>Move and look</div>
   <div class="bind"><b>Left / right click</b>Fire / focus</div>
   <div class="bind" id="throwBind"><b>F / middle click</b><span id="throwHelp">Hold to aim, release to throw. Right click cancels.</span></div>
@@ -369,14 +433,14 @@ body.inRoom #lobby>:not(.portrait,.noise),body.inRoom #radio{visibility:hidden}
   <div class="bind"><b>Shift &nbsp; / &nbsp; C</b>Sprint / slide while moving</div>
   <div class="bind"><b>Space × 2</b>Double jump. Hold near a ledge to grab it.</div>
   <div class="bind"><b>Tab</b>Hold for routes and team scores</div>
-  <div class="bind"><b>T</b><span id="practiceHelp">Next studio, reset Free Run or rewind Time Trial</span></div>
+  <div class="bind"><b>T</b><span id="practiceHelp">Next studio</span></div>
   <div class="bind"><b>E &nbsp; / &nbsp; Q &nbsp; / &nbsp; X</b>Hero abilities / ultimate when charged</div>
   <div class="bind"><b>1 &nbsp; or &nbsp; 2</b>Pick an upgrade as you earn it</div>
   <div class="bind"><b>P &nbsp; / &nbsp; M &nbsp; / &nbsp; N</b>Pause / mute / next track</div>
   <button class="prime" data-back>Got it</button>
  </article>
  <article id="options" hidden>
-  <div class="eyeline">Broadcast settings</div><h2>Settings</h2>
+  <h2>Settings</h2>
   <label>Mouse sensitivity <input data-pref="sens" type="range" min="5" max="100"><span id="sens"></span></label>
   <label>Vertical field of view <input data-pref="fov" type="range" min="60" max="95"><span id="fov"></span></label>
   <label>Master volume <input data-pref="vol" type="range" min="0" max="100"><span id="vol"></span></label>
@@ -13545,8 +13609,13 @@ function drawReadouts(w,h){
   rect(hx,hy,231,60,dark);rect(hx,hy,4,60,P.hp>39?orange:danger);
   word('+',hx+21,hy+22,22,P.hp>39?cream:danger,'center',true);
   word(Math.ceil(P.hp),hx+36,hy+23,27,P.hp>39?cream:danger,'left',true);
-  if(S.war)word(S.score+'  KO     '+S.war.assists+'  AST',hx+211,hy+23,16,cool,'right');
-  else for(let i=0;i<5;i++){
+  if(S.war?.delivery){
+    if(P.vinyl||S.war.practice){
+      vinylIcon(hx+161,hy+22,12);
+      word(S.war.practice?'∞':'×'+P.vinyl,hx+181,hy+23,19,waxGold,'left',true)
+    }
+  }else if(S.war)word(S.score+'  KO     '+S.war.assists+'  AST',hx+211,hy+23,16,cool,'right');
+  else if(!S.free)for(let i=0;i<5;i++){
     const a=hx+116+19.5*i;
     rect(a,hy+15,14,12,i<5-S.downs?orange:'#434954')
   }
@@ -13556,8 +13625,7 @@ function drawReadouts(w,h){
   }
   const out=P.energy<airCost||P.winded,tint=out?orange:cool;
   rect(hx,hy-27,231,25,dark);
-  word(P.winded?'WINDED':'STAMINA',hx+12,hy-14,13.6,tint,'left');
-  for(let j=0;j<5;j++)heatBar(hx+69+j*26.4,hy-17,24,6,P.energy/20-j,tint);
+  for(let j=0;j<5;j++)heatBar(hx+12+j*37.6,hy-17,34,6,P.energy/20-j,tint);
   ink.save();ink.translate(hx+215,hy-10);
   for(let i=0;i<=jumpStock();i++){
     const on=i?!P.dead&&P.airJump>=i&&P.energy>=airCost:P.ground;
@@ -13568,7 +13636,7 @@ function drawReadouts(w,h){
   if(P.tired>0)word('CATCH YOUR BREATH',hx,hy-42,15,orange,'left',false,3);
   else if(S.recovered>0)word('HEALED    /    '+act().e.toUpperCase()+' READY',hx,hy-42,15,cool,'left',false,3);
   else if(P.safe>.12&&S.downs>0&&S.age-S.respawnAt<1.9)word('BACK ON AIR',hx,hy-42,15,cool,'left',false,3);
-  else if(!S.trial)word(act().name.toUpperCase(),hx,hy-42,16,act().colour,'left',false,4);
+
   const ax=w-211,ay=h-89;
   rect(ax,ay,182,60,dark);rect(ax+178,ay,4,60,orange);
   word(P.reload?'CHANGING':act().tape.toUpperCase(),ax+11,ay+22,15,'#d0d2d1','left');
@@ -13581,12 +13649,9 @@ function drawReadouts(w,h){
     word('RELOADING',x,y+52,13,cream,'center',false,3);heatBar(x-35,y+64,70,3,P.reload,orange)
   }else if(P.ammo<=Math.ceil(act().mag*.2))word('R   SWAP TAPE',x,y+54,15,orange,'center',false,3);
   if(S.notice>0)word('AUTO   /   PERFORMANCE MODE',w-25,39,16,cream,'right',false,3);
-  if(prefs.hints&&!S.war&&(S.free||S.age<14)){
-    const msg=S.trial?'TAB   MAP     E   DASH     T   REWIND  +2s     P   MENU':
-      S.free?'SPACE ×2   DOUBLE JUMP     HOLD   CLIMB     TAB   MAP     T   RESET     P   MENU':
-      S.age<5?'WASD   MOVE     CLICK   FIRE     SHIFT   SPRINT     '+(S.hero===1?'SPACE ×3   TRIPLE JUMP':'SPACE ×2   DOUBLE JUMP')+'     P   PAUSE':
-      S.age<10?['E   DASH THROUGH GAPS      Q   PUSH RIVALS AWAY','E   RUSH IN      Q   GO INVISIBLE      FIRE FOR BONUS DAMAGE','E   SEND OUT A BARRIER      Q   STUN NEARBY RIVALS','E   DEPLOY RADIO      Q   STAND IN THE CIRCLE TO HEAL'][S.hero]:
-      'X   ULTIMATE    /    CHARGE WITH HITS AND KOs';
+  if(prefs.hints&&!S.war&&S.age<9){
+    const msg=S.trial?'T   REWIND  +2s':S.free?'T   RESET POSITION':
+      S.age<5?'WASD   MOVE      CLICK   FIRE':'SHIFT   SPRINT      C   SLIDE';
     word(msg,x,h-90,14.6,cream,'center',false,4)
   }
   if(!S.war&&!S.trial&&S.call&&S.call.time>0){
@@ -13594,7 +13659,7 @@ function drawReadouts(w,h){
     word(a.big,x,112,24,cream,'center',true,4);
     word(a.sub.toUpperCase(),x,141,16,cream,'center',false,4);ink.globalAlpha=1
   }
-  if(soft&&(!(S.war?.rewind||S.war?.delivery)||S.dragHelp>0))word('DRAG TO LOOK   /   '+(S.war?.delivery?'V':'F')+' TO FIRE   /   CLICK TO RECAPTURE MOUSE',x,S.war?191:170,16,cream,'center',false,4);
+  if(soft&&(!(S.war?.rewind||S.war?.delivery)||S.dragHelp>0))word(dragOnly?'DRAG TO LOOK':'CLICK TO LOCK MOUSE',x,S.war?191:170,16,cream,'center',false,4);
   if(P.dead&&!S.war?.cut){
     rect(0,0,w,h,'#090e18a1');word(S.war?.rewind||S.war?.delivery?'KNOCKED OUT':'SIGNAL LOST',x,y-26,52,cream,'center',true);
     word('DROPPED BY '+S.attacker.toUpperCase()+'   /   BACK IN '+S.spawn.toFixed(1)+'s',x,y+30,21,orange);
@@ -19542,7 +19607,7 @@ function openingHUD(m,w,h,q,live){
   if(q||P.toss||live)return;
   if(P.vinyl){
     if(m.guidance?.route){
-      studioCue(x,y,'TAB','FOLLOW THE DASHES TO A THROWING SPOT');
+      studioCue(x,y,'TAB','FOLLOW THE DASHES');
       return
     }
     const g=m.guidance?.g;
@@ -19550,19 +19615,19 @@ function openingHUD(m,w,h,q,live){
     return
   }
   if(!m.collect&&!S.downs&&m.loot.includes(m.starter)){
-    studioCue(x,y,'WASD','RUN OVER THE GOLD RECORD');
+    studioCue(x,y,'WASD','GRAB THE VINYL');
     return
   }
   if(stealCue(m,w,h)){
     studioCue(x,y,'STEAL','STEP INTO THEIR THROW',waxRed);return
   }
   if(m.bankedFX>0||S.call?.time>0)return;
-  if(m.justKO>0)studioCue(x,y,'VINYL','GRAB THEIR DROP BEFORE THEY DO');
+  if(m.justKO>0)studioCue(x,y,'VINYL','PICK UP THEIR RECORD');
   else if(m.news?.life>0&&m.news.team===0)
     studioCue(x,y,'TAB',m.news.triple?'THREE RECORDS    /    NINE POINTS':'CHECK BOTH LIVE WINDOWS');
   else if(!P.catches&&m.stealUntil>S.age)
-    studioCue(x,y,'STEAL',"STEP INTO A RIVAL'S THROW TO CATCH IT",waxRed);
-  else if(!S.score&&S.age<15)studioCue(x,y,'CLICK','DROP A RIVAL FOR MORE VINYL')
+    studioCue(x,y,'STEAL',"STEP INTO THEIR THROW",waxRed);
+  else if(!S.score&&S.age<15)studioCue(x,y,'CLICK','KNOCK OUT A RIVAL')
 }
 function waxTrajectory(m,w,h){
   const points=[],q=lineUpVinyl(m);
@@ -19596,7 +19661,7 @@ function waxTrajectory(m,w,h){
       const low=target&&m.guidance.open&&P.pitch<Math.atan2(target.y-P.y-P.eye,hyp(target.x-P.x,target.z-P.z))-.04;
       studioCue(w/2,h-113,m.guidance?.route?'FIND A GAP':low?'AIM HIGHER':'AIM AT THE WINDOW','RIGHT CLICK TO CANCEL')
     }
-  }else waxTag(w*.5,h*.5+87,clear?shot+(prefs.tapThrow?'    /    CLICK  +':'    /    RELEASE  +')+3*P.vinyl:'FREE THROW    /    RIGHT CLICK TO CANCEL',colour);
+  }else waxTag(w*.5,h*.5+87,clear?shot+(prefs.tapThrow?'    /    CLICK  +':'    /    RELEASE  +')+3*P.vinyl:'RIGHT CLICK TO CANCEL',colour);
   return q
 }
 function deliveryGuide(m,w,h,q){
@@ -19656,35 +19721,17 @@ function deliveryHUD(w,h){
     const has=P.vinyl>0,live=m.flights.find(f=>f.owner===P);
     const guide=firstMinute(m);
     if(guide)openingHUD(m,w,h,q,live);
-    const banner=has||live||P.toss||m.empty>0||m.practice||!guide&&prefs.hints&&S.age<15;
-    if(banner){
-      const value=m.practice?'∞':String(P.vinyl);
-      const colour=has?waxGold:live?waxBlue:m.empty>0?waxRed:cream;
-      let msg='GRAB GOLD VINYL';
-      if(m.empty>0&&!has)msg='PICK UP VINYL FIRST';
-      else if(live&&!has)msg='IN FLIGHT';
-      else if(P.toss)msg='THROWING';
-      else if(guide)msg=(P.vinyl===1?'RECORD':'RECORDS')+'    /    +'+3*P.vinyl;
-      else if(q)msg=prefs.tapThrow?'CLICK TO THROW':'RELEASE TO THROW';
-      else if(has)msg=m.guidance?.route&&prefs.hints?'FOLLOW DASHES':prefs.tapThrow?'TAP F   /   AIM':'HOLD F   /   AIM';
-      rect(23,143,233,36,waxBlack);rect(23,143,3,36,colour);
-      vinylIcon(46,161,11+Math.max(0,m.pickup)*4);
-      word(value,64,162,21,colour,'left',true);
-      word(msg,244,161,16,colour,'right')
-    }
-    if(m.pickup>0&&!q&&!m.practice&&!guide&&has){
-      ink.globalAlpha=clamp(m.pickup*3,0,1);
-      word('VINYL   ×'+P.vinyl+'      /      THROW FOR  +'+3*P.vinyl,x,y+116+m.pickup*13,19,waxGold,'center',false,4);ink.globalAlpha=1
-    }
+    if(!q&&!has&&m.empty>0)waxTag(x,y+106,'PICK UP VINYL',waxRed);
     if(!q&&S.recent&&S.recent.time>0){
       const r=S.recent;ink.globalAlpha=clamp(r.time*4,0,1);
       word(r.kind+'     /     '+r.title.toUpperCase(),x,y+82,18,cream,'center',false,4);ink.globalAlpha=1
     }
-    if(!guide&&!q&&prefs.hints&&(m.practice||S.age<10||has)){
-      const action=prefs.tapThrow?'TAP F OR MIDDLE MOUSE     CLICK TO THROW':'HOLD F OR MIDDLE MOUSE     RELEASE TO THROW';
-      const hint=m.practice?action+'      T   NEXT STUDIO      P   MENU':has?
-        action+'   +'+3*P.vinyl:'WASD   MOVE      CLICK   FIRE      SHIFT   SPRINT      TAB   MAP      P   MENU';
-      word(hint,x,h-91,15,cream,'center',false,4)
+    if(!guide&&!q&&prefs.hints&&!live&&!P.toss){
+      if(has&&!(S.call?.time>0)){
+        const route=m.guidance?.route;
+        studioCue(x,h-113,route?'TAB':prefs.tapThrow?'TAP F':'HOLD F',route?'FOLLOW THE DASHES':'AIM AT A LIT WINDOW')
+      }else if(m.practice&&S.age<8)word('T   NEXT STUDIO',x,h-103,16,cream,'center',false,4);
+      else if(!has&&S.age<7&&m.empty<=0)word('WASD   MOVE      CLICK   FIRE',x,h-103,16,cream,'center',false,4)
     }
   }
   if(S.call?.time>0&&(!P.vinylAim||m.bankedFX>0)){
@@ -19730,7 +19777,7 @@ function deliveryResult(w,h){
 const party=(()=>{
   const panel=$('#crewRoom'),handle=$('#roomName'),nameField=$('#playerName'),codeField=$('#joinCode');
   const ready=$('#readyUp'),start=$('#startParty'),copy=$('#partyCopy'),again=$('#end [data-again]');
-  const slots=[];
+  const slots=[],difficulty=$('#roomLevel');
   let ws=null,state=null,timeout=null,restoreLevel=null;
   const tell=msg=>{if(ws?.readyState===1)ws.send(JSON.stringify(msg))};
   function address(code){
@@ -19742,7 +19789,7 @@ const party=(()=>{
   function visible(show){
     panel.hidden=!show;$('#lobby').inert=show;$('#radio').inert=show;
     document.body.classList.toggle('inRoom',show);
-    if(show)handle.value=nameField.value
+    if(show){handle.value=nameField.value;handle.parentElement.hidden=handle.readOnly}
   }
   function release(){
     clearTimeout(timeout);
@@ -19767,34 +19814,34 @@ const party=(()=>{
     if(S.hero!==id%4)selectAct(id%4);
     const hero=acts[id%4];
     $('#partyAct').hidden=false;
-    $('#partyRole').textContent=hero.role+'   /   '+hero.hp+' HP';
     $('#partyHero').textContent=hero.name;
-    $('#partySkill').textContent=hero.primary;
     $('#partyCode').textContent=code;copy.disabled=false;
-    $('#partyCount').textContent=live+' / 8 live   ·   '+levelNames[level]+' bots';
-    $('#partyHint').textContent=locked?'Unready to cancel the countdown.':'Pick an open slot to change character or crew.';
+    $('#partyCount').textContent=live+' / 8 players';
+    difficulty.selectedIndex=level;difficulty.disabled=!mine||locked;
+    $('#partyHint').textContent='';
     slots.forEach((button,i)=>{
       const you=id===i,occupied=!!names[i];
       button.className='roomSeat'+(you?' mine':'')+(occupied?'':' empty')+(state.ready[i]?' isReady':'');
       button.disabled=occupied||locked;
+      if(!occupied)button.setAttribute('aria-label','Choose '+acts[i%4].name+' on '+(i<4?'Rinse Out':'Dead Air'));
+      else button.removeAttribute('aria-label');
       button.setAttribute('aria-pressed',String(you));
       button.querySelector('small').textContent=occupied?
-        (you?'You · ':'')+names[i]+(i===captain?' · Host':''):acts[i%4].role+' · Bot if empty';
-      button.querySelector('b').textContent=occupied?(state.ready[i]?'✓ Ready':'Picking'):'+ Pick'
+        (you?'You · ':'')+names[i]+(i===captain?' · Host':''):'Bot';
+      button.querySelector('b').textContent=occupied?(state.ready[i]?'✓ Ready':'…'):'+'
     });
     ready.disabled=false;ready.setAttribute('aria-pressed',String(state.ready[id]));
-    ready.textContent=state.ready[id]?'✓ Unready':'Ready up';
+    ready.textContent=state.ready[id]?'Unready':'Ready up';
     start.hidden=!mine;start.disabled=!canStart||locked;
     start.textContent=locked?'Starting in '+count:'Start 4v4';
     $('#partyStatus').textContent=locked?'Going live in '+count+'…':canStart?
       (mine?'All players ready':'Waiting for '+names[captain]+' to start'):n+' of '+live+' players ready';
-    $('#botNote').textContent=live===8?'Full house':(8-live)+(live===7?' bot':' bots')+' at kick-off'
   }
   function show(){
     visible(true);
     $('#partyAct').hidden=true;$('#partyCount').textContent='';$('#partyCode').textContent='········';
-    $('#partyStatus').textContent='';$('#botNote').textContent='';$('#partyHint').textContent='Connecting…';
-    copy.disabled=start.disabled=ready.disabled=true;
+    $('#partyStatus').textContent='';$('#partyHint').textContent='Connecting…';
+    difficulty.disabled=copy.disabled=start.disabled=ready.disabled=true;
     for(const b of slots){
       b.disabled=true;b.className='roomSeat empty';
       b.querySelector('small').textContent=acts[+b.dataset.slot%4].role;b.querySelector('b').textContent=''
@@ -19810,7 +19857,7 @@ const party=(()=>{
       clearTimeout(timeout);
       if(o.t==='error'){fail(o.message);return}
       if(o.t==='running'){
-        leave();airlink.liveInvite(o.code);return
+        leave();airlink.liveInvite(o.code);front.setup('delivery');return
       }
       if(o.t==='waiting'){
         state=o;address(o.code);render();return
@@ -19844,6 +19891,7 @@ const party=(()=>{
       button.onclick=()=>tell({t:'pick',id:i});
       $(i<4?'#sideA':'#sideB').append(button);slots.push(button)
     }
+    difficulty.onchange=()=>tell({t:'level',level:difficulty.selectedIndex});
     $('#invite').onclick=()=>open();
     $('#joinFriends').onclick=()=>{
       const code=codeField.value.trim().toUpperCase();
@@ -19873,7 +19921,7 @@ const party=(()=>{
   }
   function returnToRoom(){
     if(!ws)return false;
-    toHome(true);show();return true
+    toHome(true);front.setup('delivery');show();return true
   }
   return {init,leave,hold,returnToRoom,get shown(){return !panel.hidden}}
 })();
@@ -19950,7 +19998,7 @@ const airlink=(()=>{
   function label(){
     const humans=names.filter(Boolean).length;
     if(!humans||!active||!started)return;
-    status.textContent=humans+' live  /  '+(8-humans)+' bots'+
+    status.hidden=!detail;status.textContent=humans+' live  /  '+(8-humans)+' bots'+
       (stats.ping?'   ·   '+Math.round(stats.ping)+' ms':'');
     if(detail)status.textContent+='\n'+Math.round(stats.fps)+' FPS   ·   '+stats.hz+' Hz   ·   '+stats.ms+' ms/tick'+
       '\nJitter '+Math.round(stats.jitter)+' ms   ·   Gap '+Math.round(stats.gap)+' ms   ·   Δ '+Math.round(stats.correction*100)+' cm';
@@ -19965,23 +20013,28 @@ const airlink=(()=>{
     $('#onlineHint').hidden=!prepared;
     $('#onlineHint').textContent=prepared?'Join live match '+prepared:'';
     $('#quickPlay').hidden=!prepared;
-    $('#delivery small').textContent=prepared?'Join '+prepared:'Quick play'
+    $('#playlabel').textContent=prepared?'Join match':'Quick play'
   }
-  function clearRoom(){prepared='';lobby()}
+  function clearRoom(){
+    prepared='';lobby();
+    if(enabled){
+      const url=new URL(location.href);
+      if(url.searchParams.has('room')){
+        url.searchParams.delete('room');history.replaceState(null,'',url.href)
+      }
+    }
+  }
   function liveInvite(room){prepared=room;lobby()}
   function init(){
     if(!enabled)return;
-    $('#onlineBar').hidden=false;
+
     let saved='';
     try{saved=localStorage.getItem('rd_handle')||''}catch{}
     nameInput.value=saved||'DJ '+(100+Math.floor(Math.random()*900));
     nameInput.onchange=()=>{try{localStorage.setItem('rd_handle',nameInput.value.trim())}catch{}};
     lobby();
     $('#quickPlay').onclick=()=>{
-      prepared='';lobby();
-      const url=new URL(location.href);
-      url.searchParams.delete('room');
-      history.replaceState(null,'',url.href)
+      clearRoom();front.setup('delivery')
     };
     party.init();
     addEventListener('pagehide',()=>send({t:'leave'}));
@@ -20025,7 +20078,7 @@ const airlink=(()=>{
   }
   function disconnect(msg){
     if(!active)return;
-    toHome();$('#onlineHint').hidden=false;$('#onlineHint').textContent=msg
+    toHome();front.setup("delivery");$('#onlineHint').hidden=false;$('#onlineHint').textContent=msg
   }
   function roster(o){
     leader=o.host;names=o.names;
@@ -20044,7 +20097,7 @@ const airlink=(()=>{
     const ws=socket;socket=null;
     if(ws){ws.onclose=ws.onmessage=null;ws.close()}
     clearTimeout(reconnect);clearKeys();started=false;
-    status.textContent='Reconnecting…';
+    status.hidden=false;status.textContent='Reconnecting…';
     reconnect=setTimeout(()=>{if(active)connect(null,true)},450)
   }
   function join(line){
@@ -20084,7 +20137,7 @@ const airlink=(()=>{
       if(o.t==='seat'){
         clearPrediction();token=o.token;received=performance.now();
         send({t:'ping',at:received});
-        id=o.id;leader=o.host;code=o.code;privateMatch=!!o.party;prepared=privateMatch?'':code;
+        id=o.id;leader=o.host;code=o.code;privateMatch=!!o.party;prepared=privateMatch?'':prepared;
         if((id%4)!==S.hero){
           // A late joiner can take any remaining bot seat.
           const role=S.hero;
@@ -20380,10 +20433,179 @@ const airlink=(()=>{
   }
   function crew(t,m=S.war){return (m?.reverseCrew?-t:t)>0?'RINSE OUT':'DEAD AIR'}
   const noop=()=>{};
-  return {init,lobby,clearRoom,liveInvite,join,stop,guest,toss,tick,simulate,finish,crew,press,release,camera,
+  return {enabled,get invited(){return !!prepared},init,lobby,clearRoom,liveInvite,join,stop,guest,toss,tick,simulate,finish,crew,press,release,camera,
     thrown:noop,resolved:noop,collected:noop,scored:noop,hit:noop,shield:()=>false,
     get live(){return active},get code(){return code},get seat(){return id},get host(){return leader},
     get ready(){return started},get stats(){return {...stats,queued:pending.length,seq,sent,view}}}
+})();
+
+// The front end only handles navigation. Launch and simulation stay in main.js.
+const front=(()=>{
+  const modes={
+    delivery:['Recorded Delivery','Score by throwing vinyl through a lit window.'],
+    studio:['Soundcheck','Practise throws at your own pace.'],
+    play:['Knockout','12 knockouts. 5 lives. 3 minutes.'],
+    trial:['Time Trial','Race through all 13 gates.'],
+    practice:['Free Run','Explore Palmer Street with unlimited abilities.']
+  };
+  const online=airlink.enabled,form=$('#auth');
+  let page='hero',mode='delivery',user=null,creating=false,previous='hero',revision=0;
+  function show(id){
+    revision++;page=id;document.activeElement?.blur();
+    for(const section of $$('#lobby .page'))section.hidden=section.id!==id;
+    $('#prevPage').hidden=id==='hero';
+    $('#profileLink').hidden=!online||id!=='hero';
+    if(id!=='account')form.reset()
+  }
+  function home(){show('hero')}
+  function joinBar(on){
+    $('#friends').hidden=on||mode!=='delivery'||!online;
+    $('#joinBar').hidden=!on;
+    $('#launch').hidden=on;
+    if(on){$('#joinCode').value='';$('#joinCode').focus()}
+    else $('#onlineHint').hidden=true
+  }
+  function setup(key){
+    show('setup');mode=key;
+    const isLive=key==='delivery'&&online;
+    $('#modeTitle').textContent=modes[key][0];$('#brief').textContent=modes[key][1];
+    $('.talent').hidden=key==='trial';$('#lapTime').hidden=key!=='trial';
+    $('.selector').hidden=key!=='play'&&(key!=='delivery'||airlink.invited);
+    $('#onlineBar').hidden=!isLive||!!user;
+    for(const b of $$('#launch .prime'))b.hidden=b.id!==key;
+    joinBar(false);
+    if(isLive)airlink.lobby()
+  }
+  function back(){
+    if(page==='setup'){
+      if(!$('#joinBar').hidden){joinBar(false);return}
+      if(airlink.invited)airlink.clearRoom()
+    }
+    if(page==='account'&&previous==='profile')career();
+    else home()
+  }
+  function enter(){
+    if(page==='hero')setup('delivery');
+    else if(page==='setup')($('#joinBar').hidden?$('#'+mode):$('#joinFriends')).click()
+  }
+  async function api(route,data){
+    const response=await fetch(new URL('api/'+route,location.href),{
+      method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',
+      headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,
+      signal:AbortSignal.timeout(10000)
+    });
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||'Server unavailable.');
+    return result
+  }
+  function identity(player){
+    const old=user;user=player;
+    $('#profileLink span').textContent=user?.name||'Sign in';
+    const field=$('#playerName');
+    if(user)field.value=user.name;
+    else if(old)field.value='DJ '+(100+Math.floor(Math.random()*900));
+    field.readOnly=$('#roomName').readOnly=!!user;
+    if(!$('#crewRoom').hidden){
+      $('#roomName').value=field.value;$('#roomName').parentElement.hidden=!!user
+    }
+    if(page==='setup'&&mode==='delivery')$('#onlineBar').hidden=!!user
+  }
+  function rows(id,items){
+    const list=$(id);list.replaceChildren();
+    for(const [key,value] of items){
+      const dt=document.createElement('dt'),dd=document.createElement('dd');
+      dt.textContent=key;dd.textContent=value;list.append(dt,dd)
+    }
+  }
+  function profile(){
+    $('#guestPrompt').hidden=!online||!!user;
+    $('#careerStats').hidden=!user;
+    if(!user)return;
+    $('#careerName').textContent=user.name+' · 4v4';
+    rows('#careerRows',[['Matches',user.matches],['Wins',user.wins],['Knockouts',user.kos],
+      ['Vinyl delivered',user.records],['Catches',user.catches],['Best score',user.best]])
+  }
+  async function career(){
+    show('profile');const id=revision;
+    $('#profileError').textContent='';
+    const trial=lapRecord(),level=levelNames[prefs.level];
+    rows('#personal',[['4v4 · '+level,bestDelivery()?bestDelivery()+' pts':'—'],
+      ['Knockout · '+level,getBest()?clockText(getBest()):'—'],['Time Trial',trial?raceClock(trial.elapsed):'—']]);
+    profile();
+    if(!online)return;
+    try{
+      const result=await api('me');
+      if(id===revision){identity(result.player);profile()}
+    }catch{if(id===revision)$('#profileError').textContent='Career unavailable. Try again later.'}
+  }
+  function login(create){
+    if(page!=='account')previous=page;
+    show('account');creating=create;
+    $('#accountTitle').textContent=$('#auth button[type=submit]').textContent=create?'Create account':'Sign in';
+    $('#switchAuth').textContent=create?'Sign in':'Create account';
+    form.elements.password.autocomplete=create?'new-password':'current-password';
+    $('#requirements').hidden=!create;$('#authError').textContent='';
+    form.elements.username.focus()
+  }
+  async function submit(e){
+    e.preventDefault();
+    const button=$('#auth button[type=submit]');
+    if(button.disabled)return;
+    button.disabled=$('#switchAuth').disabled=true;$('#authError').textContent='';
+    try{
+      const data=await api(creating?'register':'login',{name:form.elements.username.value.trim(),password:form.elements.password.value});
+      identity(data.player);
+      if(page==='account')career()
+    }catch(error){$('#authError').textContent=error.message}
+    finally{button.disabled=$('#switchAuth').disabled=false}
+  }
+  async function leaderboard(sort){
+    show('board');const id=revision;
+    for(const b of $$('[data-sort]'))b.setAttribute('aria-pressed',b.dataset.sort===sort);
+    const list=$('#standings'),note=$('#boardNote');
+    list.replaceChildren();note.textContent='Loading…';
+    try{
+      const {leaders}=await api('leaders?sort='+sort);
+      if(id!==revision)return;
+      note.textContent=leaders.length?'':'No scores yet.';
+      for(const [index,row] of leaders.entries()){
+        const li=document.createElement('li');
+        if(user?.name===row.name)li.className='mine';
+        for(const data of [index+1,row.name,row.value]){
+          const cell=document.createElement('span');cell.textContent=data;li.append(cell)
+        }
+        list.append(li)
+      }
+    }catch{if(id===revision)note.textContent='Scores unavailable. Try again later.'}
+  }
+  function init(){
+    $('#prevPage').onclick=back;
+    for(const b of $$('[data-mode]'))b.onclick=()=>setup(b.dataset.mode);
+    $('#modes').onkeydown=e=>{
+      if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+      const buttons=[...$$('[data-mode]')].filter(b=>b.offsetWidth);
+      e.preventDefault();buttons[(buttons.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()
+    };
+    $('#careerLink').onclick=career;
+    if(!online)return;
+    $('#profileLink').hidden=$('#boardLink').hidden=false;
+    $('#profileLink').onclick=()=>user?career():login(false);
+    $('#showJoin').onclick=()=>joinBar(true);
+    $('#cancelJoin').onclick=()=>joinBar(false);
+    $('#boardLink').onclick=()=>leaderboard('wins');
+    for(const b of $$('[data-sort]'))b.onclick=()=>leaderboard(b.dataset.sort);
+    $('#loginLink').onclick=()=>login(false);
+    $('#registerLink').onclick=()=>login(true);
+    $('#switchAuth').onclick=()=>login(!creating);
+    form.onsubmit=submit;
+    $('#signOut').onclick=async()=>{
+      try{await api('logout',{});identity(null);if(page==='profile')home()}
+      catch{$('#profileError').textContent='Couldn’t sign out. Try again.'}
+    };
+    if(airlink.invited||new URL(location.href).searchParams.has('lobby'))setup('delivery');
+    api('me').then(data=>{if(!user)identity(data.player)}).catch(()=>{})
+  }
+  return {home,back,setup,enter,init,get mode(){return mode},get instructions(){return mode==='delivery'||mode==='studio'?'':modes[mode][1]}}
 })();
 
 const road=buildRoad(world),sky=buildEnds(world);
@@ -20419,8 +20641,7 @@ function getBest(){
   try{return Number(localStorage.getItem('pw_best_'+prefs.level))||0}catch{return 0}
 }
 function updateOptions(){
-  $('.throwcue').textContent=(prefs.tapThrow?'Tap':'Hold')+' F / middle mouse';
-  if(document.body.dataset.edition==='jam')$('#practiceHelp').textContent='Next studio in Soundcheck';
+
   $('#throwStyle').textContent=prefs.tapThrow?'Tap then click':'Hold & release';
   $('#throwHelp').textContent=prefs.tapThrow?'Tap to aim, click to throw. Right click cancels.':'Hold to aim, release to throw. Right click cancels.';
   $('#difficulty').textContent=levelNames[prefs.level];
@@ -20431,7 +20652,6 @@ function updateOptions(){
     const k=el.dataset.pref;el.value=prefs[k];$('#'+k).textContent=prefs[k]+(k==='fov'?'°':'')
   }
   $('#audio').classList.toggle('mute',prefs.vol===0);
-  const best=bestDelivery();$('#best').textContent=best?'BEST GAME   /   '+best+' PTS'+'   •   '+levelNames[prefs.level].toUpperCase():'PALMER STREET   /   SOUTH LONDON';
   syncMix();persist()
 }
 function syncMix(){FM.mix(hostMuted||hostPaused?0:prefs.vol/100,prefs.music/100)}
@@ -20467,14 +20687,21 @@ function showKit(){
   if(S.mode==='pause'&&S.choices.length){
     $('#oneLiner').textContent='Equipped   /   '+S.choices.map((c,i)=>a.perks[i][c-1][0]).join('   +   ')
   }
-  $('#kitPlay').hidden=S.mode!=='home';
   changePanel('kit')
 }
 const deliveryRules=$('#rules').textContent;
 const rewindRules='Stand in the gold ring. Shield your blue ghost as it runs home or shoot the red ghost. First to three wins.';
 function changePanel(name=''){
-  if(name==='help')$('#rules').textContent=S.war?.delivery?deliveryRules:S.war&&!S.war.rewind?'Bring a blue trolley to the tower to drop its shield. Take either tower, then destroy the red HQ. Press G to rally your crew on the other lane.':S.mode==='pause'&&!S.war?S.free?'Explore the estate. Hold jump to climb, double jump over obstacles and vault ledges.':'Drop 12 rivals in three minutes with five lives. Grab tapes to heal and recharge skills.':S.war?.rewind?rewindRules:deliveryRules;
-  $('#throwBind').hidden=!!S.war&&!S.war.delivery||S.mode==='pause'&&!S.war;
+  if(name==='help')$('#rules').textContent=S.mode==='home'&&front.instructions||(S.war?.delivery?deliveryRules:S.war&&!S.war.rewind?'Bring a blue trolley to the tower to drop its shield. Take either tower, then destroy the red HQ. Press G to rally your crew on the other lane.':S.mode==='pause'&&!S.war?S.free?'Explore the estate. Hold jump to climb, double jump over obstacles and vault ledges.':'Drop 12 rivals in three minutes with five lives. Grab tapes to heal and recharge skills.':S.war?.rewind?rewindRules:deliveryRules);
+  $('#throwBind').hidden=S.mode==='home'&&!!front.instructions||!!S.war&&!S.war.delivery||S.mode==='pause'&&!S.war;
+  if(name==='help'){
+    const kind=S.mode==='home'?front.mode:S.trial?'trial':S.free?'practice':S.war?.practice?'studio':S.war?.delivery?'delivery':'play';
+    const action={studio:'Next studio',practice:'Reset position',trial:'Rewind (+2s)'}[kind];
+    $('#practiceHelp').parentElement.hidden=!action;
+    $('#practiceHelp').textContent=action||'';
+    if(kind==='studio')$('#rules').textContent='Throw vinyl through the lit window. Press T to change studios.'
+  }
+  $('#lobby').inert=!!name||party.shown;
   $('#resumeMatch').hidden=!S.war?.practice;
   $('#panel').classList.toggle('showKit',name==='kit');
   document.querySelector('#pause [data-kit]').hidden=!!S.trial;
@@ -20485,8 +20712,9 @@ function changePanel(name=''){
 }
 function toHome(keepRoom=false){
   if(keepRoom!==true)party.leave();
+  if(S.mode!=='boot'&&airlink.invited)airlink.clearRoom();
   airlink.stop();
-  shutWar();remix.enable(false);S.mode='home';airlink.lobby();selectAct(prefs.hero);clearKeys();unlockMouse();changePanel();FM.state('menu');updateOptions()
+  shutWar();remix.enable(false);S.mode='home';airlink.lobby();front.home();selectAct(prefs.hero);clearKeys();unlockMouse();changePanel();FM.state('menu');updateOptions()
 }
 function unlockMouse(){
   if(document.pointerLockElement===display)document.exitPointerLock?.();
@@ -20582,7 +20810,7 @@ function throwUp(code){
   if(P.vinylAim&&!prefs.tapThrow&&P.throwKey===code)releaseVinyl()
 }
 function listen(){
-  airlink.init();
+  airlink.init();front.init();
   document.addEventListener('pointerlockchange',()=>{
     const held=pointer;pointer=document.pointerLockElement===display;
     if(pointer){
@@ -20606,7 +20834,13 @@ function listen(){
   document.addEventListener('mouseup',e=>{if(e.button===1)throwUp('Wheel');if(e.button===0)mouse.fire=false;if(e.button===2)mouse.alt=false;mouse.drag=e.buttons>0});
   document.addEventListener('contextmenu',e=>e.preventDefault());
   document.addEventListener('keydown',e=>{
-    if(e.target.matches?.('input:not([type=range])')){if(e.key==='Enter')e.target.blur();return}
+    if(e.target.matches?.('input:not([type=range]),select')){
+      if(e.key==='Escape'){
+        e.target.blur();
+        if(!party.shown&&S.mode==='home')front.back()
+      }else if(e.key==='Enter'&&!e.target.form)e.target.blur();
+      return
+    }
     if(party.shown){if(e.code==='Escape')party.leave();return}
     if(e.metaKey||e.altKey||e.code==='F11'||e.code==='F5'||e.code==='F12')return;
     if(e.ctrlKey&&S.mode!=='play')return;
@@ -20616,15 +20850,15 @@ function listen(){
     if(e.code==='KeyN'&&S.mode!=='pause'){radio.next();return}
     if(S.mode==='home'&&!menu&&!e.target.closest?.('#radio')&&e.code!=='Enter'){
       radio.unlock();
-      if(/^Digit[1-4]$/.test(e.code)){selectAct(+e.code.slice(-1)-1);return}
+      if(!$('.talent').hidden&&!$('#setup').hidden&&/^Digit[1-4]$/.test(e.code)){selectAct(+e.code.slice(-1)-1);return}
     }
     if(e.code==='Escape'&&pointer)return; // the browser releases capture and pauses via pointerlockchange
-    if(e.code==='Escape'||e.code==='KeyP'){if(menu)back();else stopTime();return}
+    if(e.code==='Escape'||e.code==='KeyP'){if(menu)back();else if(S.mode==='home')front.back();else stopTime();return}
     if(e.code==='KeyM'){$('#audio').click();return}
     if(airlink.live&&menu)return;
     if(S.mode!=='play'&&e.target.closest?.('button,input'))return;
     if(e.code==='Enter'){
-      e.preventDefault();if(menu==='end')runAgain();else if(menu)back();else if(S.mode==='home')newGame(false,false,'delivery');return
+      e.preventDefault();if(menu==='end')runAgain();else if(menu)back();else if(S.mode==='home')front.enter();return
     }
     if(S.mode!=='play')return;
     if(S.war?.closed||S.war?.buzzer)return;
@@ -20654,15 +20888,13 @@ function listen(){
   addEventListener('blur',stopTime);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTime();prev=0});
   addEventListener('resize',viewSize);
   document.addEventListener('pointerdown',e=>{
-    if(!e.target.closest('#radio,#play,#battle,#rewind,#delivery,#studio,#resumeMatch,#kitPlay,#trial,#practice,[data-again]'))radio.unlock();
+    if(!e.target.closest('#radio,#play,#delivery,#studio,#resumeMatch,#trial,#practice,[data-again]'))radio.unlock();
     if(e.target.closest('button,input')){FM.init();FM.fx('select')}
   },true);
   $$('#lineup button').forEach((btn,i)=>btn.onclick=()=>selectAct(i));
   for(const el of $$('[data-kit]'))el.onclick=showKit;
-  $('#battle').onclick=()=>newGame(false,false,true);
-  $('#rewind').onclick=()=>newGame(false,false,'rewind');
   $('#studio').onclick=()=>newGame(false,false,'studio');
-  $('#delivery').onclick=$('#kitPlay').onclick=$('#resumeMatch').onclick=()=>newGame(false,false,'delivery');
+  $('#delivery').onclick=$('#resumeMatch').onclick=()=>newGame(false,false,'delivery');
   $('#play').onclick=()=>newGame(false);$('#resume').onclick=resume;$('#practice').onclick=()=>newGame(true);
   $('#trial').onclick=()=>newGame(true,true);
   for(const el of $$('[data-home]'))el.onclick=toHome;
@@ -20756,7 +20988,7 @@ sparks(0,1,18,'blue',1);S.boost=.4;S.waveX=0;S.waveY=0;S.waveZ=15;
 P.draw=1;drawWorld(.016);
 cam.rotation.y=Math.PI;cam.position.z=-18;cam.updateMatrixWorld();drawWorld(.016);
 S.bits.length=0;S.boost=0;updateCamera(.016);drawWorld(.016);
-toHome();listen();$('#playlabel').textContent='Play 4v4';$('#delivery').disabled=$('#studio').disabled=$('#rewind').disabled=$('#battle').disabled=$('#play').disabled=false;
+toHome();listen();$('#delivery').disabled=false;
 try{connectHost()}catch{}
 if(new URLSearchParams(location.search).has('test')){
   window.__palmer={airlink,S,P,prefs,booth,FM,gpu,cam,keys,mouse,entries,drawWorld,drawOverlay,sim,advance,newGame,stopTime,toHome,viewSize,shotRay,resetHero,groundHeight,canStand,link,

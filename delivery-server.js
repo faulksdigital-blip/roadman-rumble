@@ -5,7 +5,7 @@ const {WebSocketServer,WebSocket}=require('ws');
 const {randomBytes,createHash}=require('crypto');
 const fs=require('fs'),path=require('path');
 
-function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
+function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=null){
   const wss=new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:{
     serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:1024,
     zlibDeflateOptions:{level:1,memLevel:5}
@@ -40,6 +40,30 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
       send(s,base+',"you":'+JSON.stringify(r.game.personal(s.seat))+'}')
     }
   }
+  // A seat may have been controlled by a bot or another player. Track just
+  // the increments earned between a human taking control and disconnecting.
+  function track(ws,r,prior){
+    if(!ws.player)return;
+    const a=r.game.players[ws.seat];
+    ws.stats=prior||{id:ws.player.id,kos:0,records:0,catches:0};
+    ws.base={kos:a.kills,records:a.banked,catches:a.catches}
+  }
+  function collect(ws,r){
+    if(!ws.stats||!ws.base)return;
+    const a=r.game.players[ws.seat],stats=ws.stats;
+    stats.kos+=Math.max(0,a.kills-ws.base.kos);
+    stats.records+=Math.max(0,a.banked-ws.base.records);
+    stats.catches+=Math.max(0,a.catches-ws.base.catches);
+    ws.base=null;
+    stats.win=+(r.game.m.winner===a.team);
+    return stats
+  }
+  function record(r){
+    if(!accounts)return;
+    const results=r.seats.filter(Boolean).map(ws=>collect(ws,r)).filter(Boolean);
+    try{accounts.finish(results,!r.inviteOnly)}
+    catch(error){console.error('Career write failed',error.code)}
+  }
   function startGame(r){
     r.game=makeGame(r.level);
     r.hz=60;r.cost=0;
@@ -57,7 +81,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
           r.hz=Math.round(1000*count/(now-start));r.cost=total/count;
           start=now;count=total=0
         }
-        if(r.game.m.closed)r.done=true;
+        if(r.game.m.closed&&!r.done){r.done=true;record(r)}
         const end=r.done&&r.game.m.cut<=0;
         if(frames>=3||end){publish(r);frames%=3}
         if(end){
@@ -78,9 +102,10 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
     }
     r.pump=setTimeout(run,STEP)
   }
-  function startSeat(s,r,type,solo=false,resume=false){
+  function startSeat(s,r,type,solo=false,resume=false,prior=null){
     s.token=randomBytes(24).toString('hex');
     r.game.occupy(s.seat,s.label,resume,solo);
+    track(s,r,prior);
     send(s,{t:type,code:r.code,host:r.host,id:s.seat,level:r.level,party:r.party,token:s.token})
   }
   function available(r,i){return !r.seats[i]&&!(r.reserved[i]?.until>Date.now())}
@@ -92,11 +117,14 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
       (r.reserved[i]?.token===o.token&&r.reserved[i].until>Date.now()));
     if(i<0)return reject(ws,'Reconnection expired.');
     const old=r.seats[i];
-    ws.label=(old||r.reserved[i]).label;
+    const seat=old||r.reserved[i];
+    if(ws.player?.id!==seat.player?.id)return reject(ws,'Sign in again before rejoining.');
+    if(old)collect(old,r);
+    ws.label=seat.label;
     if(old){old.match=null;old.terminate()}
     r.reserved[i]=null;r.seats[i]=ws;ws.seat=i;ws.match=r;
     if(!r.seats[r.host])r.host=i;
-    startSeat(ws,r,'seat',false,!!old);roster(r)
+    startSeat(ws,r,'seat',false,!!old,seat.stats);roster(r)
   }
   function roster(r){
     broadcast(r,{t:'roster',host:r.host,code:r.code,names:r.seats.map(s=>s?s.label:null)})
@@ -121,6 +149,11 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
   function reject(ws,message){
     send(ws,{t:'error',message});
     ws.close()
+  }
+  function label(ws,name){
+    if(ws.player)return ws.player.name;
+    const guest=nickname(name,ws.seat);
+    return accounts?.taken(guest)?'DJ '+(ws.seat+1):guest
   }
   function nickname(name,slot){
     return (typeof name==='string'?name:'').replace(/[^\p{L}0-9 ._-]/gu,'').trim().slice(0,14)||'DJ '+(slot+1)
@@ -157,6 +190,11 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
   }
   function lobbyAction(ws,r,msg){
     switch(msg.t){
+      case 'level':
+        if(ws.seat!==r.host||![0,1,2].includes(msg.level)||msg.level===r.level)return;
+        cancelStart(r);r.level=msg.level;
+        for(const s of r.seats)if(s)s.ready=false;
+        break;
       case 'pick':{
         const i=msg.id;
         if(!Number.isInteger(i)||i<0||i>7||r.seats[i]){waiting(r);return}
@@ -166,7 +204,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
         break
       }
       case 'name':
-        ws.label=nickname(msg.name,ws.seat);break;
+        ws.label=label(ws,msg.name);break;
       case 'ready':
         if(msg.value!==true)cancelStart(r);
         ws.ready=msg.value===true;break;
@@ -183,7 +221,11 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
     const build=typeof msg.build==='string'?msg.build.slice(0,18):'';
     if(currentBuild&&build!==currentBuild)return reject(ws,'Refresh for the latest multiplayer build.');
     if(msg.code&&!code)return reject(ws,'Check the eight-character code.');
-    let r=code?rooms.get(code):pre?null:Array.from(rooms.values()).find(m=>!m.inviteOnly&&!m.done&&m.build===build&&vacancy(m));
+    if(ws.player&&Array.from(rooms.values()).some(room=>room.seats.some(other=>other?.player?.id===ws.player.id)||
+      room.reserved.some(seat=>seat?.until>Date.now()&&seat.player?.id===ws.player.id)))
+      return reject(ws,'Already playing. Close the other match first.');
+    const level=[0,1,2].includes(msg.level)?msg.level:1;
+    let r=code?rooms.get(code):pre?null:Array.from(rooms.values()).find(m=>!m.inviteOnly&&!m.done&&m.level===level&&m.build===build&&vacancy(m));
     if(pre&&code&&!r)return reject(ws,'Lobby closed or code not found.');
     if(r){
       if(r.done)return reject(ws,'Round ending. Try again shortly.');
@@ -196,13 +238,13 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
       if(rooms.size>=16)return reject(ws,'All match rooms are busy. Try again shortly.');
       let id=code||randomBytes(4).toString('hex').toUpperCase();
       while(rooms.has(id))id=randomBytes(4).toString('hex').toUpperCase();
-      r={code:id,inviteOnly:pre||!!code,party:pre,waiting:pre,count:0,level:[0,1,2].includes(msg.level)?msg.level:1,
+      r={code:id,inviteOnly:pre||!!code,party:pre,waiting:pre,count:0,level,
         reserved:Array(8).fill(null),seats:Array(8).fill(null),host:role,build};
       rooms.set(id,r)
     }
     ws.seat=seat(r,role);r.reserved[ws.seat]=null;ws.match=r;ws.ready=false;
     if(r.host<0)r.host=ws.seat;
-    ws.label=nickname(msg.name,ws.seat);
+    ws.label=label(ws,msg.name);
     r.seats[ws.seat]=ws;
     if(pre){waiting(r);return}
     const fresh=!r.game;
@@ -210,7 +252,8 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
     startSeat(ws,r,'seat',fresh);
     roster(r)
   }
-  wss.on('connection',ws=>{
+  wss.on('connection',(ws,req)=>{
+    try{ws.player=accounts?.identify(req)}catch{return reject(ws,'Could not load your profile. Try again.')}
     ws.lastSeen=ws.started=Date.now();ws.window=0;ws.count=0;
     ws.on('error',()=>ws.terminate());
     ws.on('pong',()=>{ws.lastSeen=Date.now();ws.rtt=Math.min(500,ws.lastSeen-ws.pingAt)});
@@ -234,7 +277,8 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
       ws.match=null;r.seats[ws.seat]=null;
       if(r.waiting)cancelStart(r);
       else if(r.game){
-        if(!explicit)r.reserved[ws.seat]={token:ws.token,label:ws.label,until:Date.now()+15000};
+        const stats=collect(ws,r);
+        if(!explicit)r.reserved[ws.seat]={token:ws.token,label:ws.label,player:ws.player,stats,until:Date.now()+15000};
         r.game.vacate(ws.seat)
       }
       if(!r.seats.some(Boolean)&&!r.reserved.some(v=>v?.until>Date.now())){dropRoom(r);return}
@@ -279,8 +323,11 @@ if(require.main===module){
     const type=mime[path.extname(f)];
     if(type&&(text.includes('assets/'+f)||f.endsWith('-LICENSE.txt')))cache('/assets/'+f,fs.readFileSync(path.join(root,'assets',f)),type)
   }
+  const {accountsForServer,serveAccounts}=require('./accounts');
+  const accounts=accountsForServer(prefix);
   const server=require('http').createServer((req,res)=>{
     const p=req.url.split('?')[0],f=files.get(p);
+    if(p.startsWith(prefix+'/api/'))return serveAccounts(accounts,req,res,p.slice(prefix.length+5));
     if(p===prefix+'/healthz'){res.writeHead(200,{'Content-Type':'text/plain'});res.end('ok');return}
     if(!f||!['HEAD','GET'].includes(req.method)){res.writeHead(404);res.end();return}
     const zipped=f.zip&&/\bgzip\b/.test(req.headers['accept-encoding']||'');
@@ -293,6 +340,6 @@ if(require.main===module){
   });
   // Allow a reverse proxy to retire pooled origin connections first.
   server.keepAliveTimeout=120000;
-  roomsForDelivery(server,prefix+'/delivery-ws');
+  roomsForDelivery(server,prefix+'/delivery-ws',null,createMatch,accounts);
   server.listen(Number(process.env.PORT)||3198,prefix?'127.0.0.1':'0.0.0.0',()=>console.log('Recorded Delivery listening on port '+server.address().port))
 }
