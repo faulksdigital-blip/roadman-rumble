@@ -161,6 +161,20 @@ body.inRoom #lobby>:not(.portrait,.noise),body.inRoom #radio{visibility:hidden}
 #partyHint{font:600 2.12em/1.1 var(--font);color:#dedfd8}
 #partyCount{font:700 1.77em/1.15 var(--font);letter-spacing:.08em;text-transform:uppercase;color:#c6d0d2}
 .sides{display:grid;grid-template-columns:1fr 1fr;gap:2.2em}
+#setup #friends{flex-wrap:wrap;row-gap:1em}
+#streamQueue{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.46em 1.1em;align-content:start;min-height:12em}
+#streamQueue>div{display:flex;align-items:center;min-width:0;gap:.6em;height:4.65em;padding:0 .8em;background:#0f1b25eb;border-left:.24em solid transparent}
+#streamQueue .self{border-color:var(--heat);background:#2c3034}
+#streamQueue span{font:600 1.95em/1.1 var(--font);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#streamQueue b{width:2.5em;flex:none;font:700 1.6em/1 var(--font);color:#92a3b0}
+#streamQueue .queued b{color:#85edb0}
+#streamQueue .playing b{color:#8bd9ff}
+#crewRoom #streamQueue button{margin-left:auto;color:#b6c0c6;font:500 2.1em/1 var(--font);width:1.1em;flex:none}
+#crewRoom #streamQueue button:hover{color:#ff8864}
+#crewRoom .oneCrew{grid-template-columns:1fr;width:54em}
+#crewRoom.stream #partyStatus{font-size:2.1em}
+#crewRoom.stream .roomTop h2{font-size:7em}
+#crewRoom.stream .roomActions{min-height:6em}
 .sides section{--crew:#64e1f3;min-width:0}
 #sideB{--crew:#ff7661}
 .sides h3{font-size:2.8em;letter-spacing:.05em;color:var(--crew);justify-content:space-between;border-bottom:.15em solid;padding:.12em 0 .27em}
@@ -378,9 +392,16 @@ h1{font-size:13.4em;line-height:.98;transform:scaleX(.985)}
 #draftSkills{gap:3.2em;margin:2em 0 3em}
 #draftSkills span{font:600 2.28em/1 var(--font);gap:.55em}
 #draftSkills kbd{font:700 .9em/1.48 var(--font);width:1.5em;text-align:center;border:1px solid #ccd2d78c}
-#draft #lockIn{font-size:3.24em;min-width:8em}
+#draft #lockIn{display:inline-flex;vertical-align:middle;font-size:3.24em;min-width:8em}
 #draft #lockIn:disabled{color:#9ca6ac;background:#25303b;cursor:default}
-#draftNote{padding-left:1.2em;color:#ffa883;font-size:2.1em}
+#draftNote{vertical-align:middle;padding-left:1.2em;color:#ffa883;font-size:2.1em}
+#draft[data-locked] #lockIn{background:var(--crew);color:#08101a}
+#draft[data-locked] #draftNote{font-weight:700;font-variant-numeric:tabular-nums;color:var(--white)}
+#draft[data-locked] #choices button[aria-pressed=true]{color:var(--crew)}
+#draft[data-locked] #choices [aria-pressed=true] i{filter:none;box-shadow:inset 0 0 0 .36em var(--crew)}
+#draft[data-locked] #choices button[aria-pressed=true] span{color:var(--white)}
+#draft[data-locked] #choices .openSlot span{color:inherit}
+#draft[data-locked] [data-kit]{visibility:hidden}
 #draft[data-crew=solo]{font-size:.91em}
 #draft[data-crew=solo] h2{font-size:6.4em;margin-bottom:.32em}
 #draft[data-crew=solo] #choices{margin:1.6em 0}
@@ -519,7 +540,7 @@ h1{font-size:13.4em;line-height:.98;transform:scaleX(.985)}
     <button data-info>How to play</button>
    </div>
    <div id="friends" hidden>
-<!-- web-only -->    <button id="invite">Create lobby</button><button id="showJoin">Join lobby</button>
+<!-- web-only -->    <button id="invite">Create lobby</button><button id="showJoin">Join lobby</button><button id="createStream">Stream lobby</button>
     <button id="quickPlay" hidden>Quick play</button>
 <!-- /web-only -->   </div>
    <div id="joinBar" hidden>
@@ -603,6 +624,7 @@ h1{font-size:13.4em;line-height:.98;transform:scaleX(.985)}
    </div>
   </div>
   <div class="roomStrip"><p id="roomBrief"></p><span id="partyHint" role="status">Connecting…</span><b id="partyCount"></b></div>
+  <div id="streamQueue" role="group" aria-label="Host queue" hidden></div>
   <div class="sides">
    <section id="sideA" aria-label="Rinse Out">
     <h3>RINSE OUT</h3>
@@ -12552,7 +12574,10 @@ function interceptPulse(o,dt,u=P,b=S.barrier,t=barrierTime(b,o,dt)){
     if(u===P)damageRival(v,b.super?37:16,false,b.nx,b.nz,v.x,v.y+1,v.z,'RETURNED');
     else wardHit(v,u,b.super?37:16,false,null,'RETURNED')
   }
-  if(!b.super&&(b.hp-=10)<=0){
+  // In FFA three primary shots break Detour. Weaker automated pulses
+  // (bot fire, Wireless) keep their existing wear. Road Closed is immune.
+  const wear=S.war?.ffa&&o.weapon?34:10;
+  if(!b.super&&(b.hp-=wear)<=0){
     if(u===P)S.barrier=null;else u.barrier=null;
     sparks(x,y,z,'gold',17)
   }
@@ -13766,8 +13791,10 @@ function firePulse(){
   const dir=cam.getWorldDirection(scratch),pos=cam.position;
   const dx=dir.x,dy=dir.y,dz=dir.z;
   const {target,wall,range,crit}=shotRay(pos.x,pos.y,pos.z,dx,dy,dz);
-  const ambush=P.cloak>0,big=S.hero===2;
-  P.cloak=0;S.shots++;P.delay=act().delay;P.kick=big?.215:.106;P.shot=1;
+  const ambush=P.cloak>0,big=S.hero===2,ffa=S.war?.ffa;
+  // In Knockout the Frontline has no crew to protect. Keep the shield
+  // immediate but give anyone approaching it a gap between blasts.
+  P.cloak=0;S.shots++;P.delay=big&&ffa?0.48:act().delay;P.kick=big?.215:.106;P.shot=1;
   S.shake=Math.max(S.shake,big?.004:.0013);
   if(!S.hero&&P.encore>0)P.delay*=.64;
   else P.ammo--;
@@ -13775,19 +13802,20 @@ function firePulse(){
   FM.fx(['shot','rapid','boom','chime'][S.hero],0,.88);
   const x=pos.x+dx*range,y=pos.y+dy*range,z=pos.z+dz*range;
   S.trails.push({x,y,z,life:.119,range,colour:crit?'#ffb427':S.hero?act().colour:'#b7fcff',shift:rnd(1)});
-  if(S.war?.delivery&&deliveryBlock({owner:P,x:pos.x,y:pos.y,z:pos.z,vx:x-pos.x,vy:y-pos.y,vz:z-pos.z},1,S.trails.at(-1))){
+  if(S.war?.delivery&&deliveryBlock({owner:P,weapon:true,x:pos.x,y:pos.y,z:pos.z,vx:x-pos.x,vy:y-pos.y,vz:z-pos.z},1,S.trails.at(-1))){
     if(!P.ammo)P.auto=true;
     return
   }
   if(target){
     S.hits++;if(crit)S.crits++;onDirect();
-    let amount=crit?56:30;
+    let amount=crit?56:ffa?28:30;
     if(S.hero===1){
-      amount=(crit?32:18)*clamp(1-(range-12)*.024,.55,1)+(ambush?perk(0,1)?80:45:0)
+      amount=(crit?32:ffa?22:18)*clamp(1-(range-12)*.024,.55,1)+(ambush?perk(0,1)?80:45:0)
     }else if(big){
-      amount=(crit?97:74)*clamp(1-(range-8-P.aim*7)*.04,.48,1)
+      const impact=ffa?(crit?80:52):(crit?97:74);
+      amount=impact*clamp(1-(range-8-P.aim*7)*.04,.48,1)
     }else if(S.hero===3){
-      amount=crit?72:42;
+      amount=crit?72:ffa?47:42;
       const v=nearestListener(target.x,target.y+1.15,target.z,9,target);
       if(v){
         S.trails.push({x:v.x,y:v.y+1.15,z:v.z,life:.119,colour:act().colour,from:{x,y,z}});
@@ -13807,14 +13835,16 @@ function firePulse(){
   if(big&&!S.free){
     let hit=!!target||!!wall?.site;
     for(const v of warTargets()){
-      if(v===target||v.dead)continue;
+      // A fresh rewind query returns new poses for the same actors.
+      // A direct hit and its cone must never both strike the same rival.
+      if(v.dead||(v.real||v)===(target?.real||target))continue;
       const a=v.x-pos.x,b=v.y+1.15-pos.y,c=v.z-pos.z;
       const d=hyp(a,b,c),along=a*dx+b*dy+c*dz;
-      if(along<=0||d>14||d*d-along*along>(.53+d*(.139-.075*P.aim))**2||!link(pos.x,pos.y,pos.z,v.x,v.y+1.15,v.z))continue;
-      if(S.war?.delivery&&deliveryBlock({owner:P,x:pos.x,y:pos.y,z:pos.z,vx:a,vy:b,vz:c},1))continue;
+      if(along<=0||d>(ffa?10:14)||d*d-along*along>(.53+d*(.139-.075*P.aim))**2||!link(pos.x,pos.y,pos.z,v.x,v.y+1.15,v.z))continue;
+      if(S.war?.delivery&&deliveryBlock({owner:P,weapon:true,x:pos.x,y:pos.y,z:pos.z,vx:a,vy:b,vz:c},1))continue;
       if(!hit){hit=true;S.hits++}
       S.trails.push({x:v.x,y:v.y+1.15,z:v.z,colour:act().colour,life:.119});
-      damageRival(v,Math.round(64-2.1*d),false,dx,dz,v.x,v.y+1.15,v.z,'BIG RIG')
+      damageRival(v,Math.round((64-2.1*d)*(ffa?.5:1)),false,dx,dz,v.x,v.y+1.15,v.z,'BIG RIG')
     }
   }
   if(!P.ammo)P.auto=true
@@ -13845,12 +13875,12 @@ function bassDrop(){
     if(v.dead||S.free)continue;
     const dx=v.x-P.x,dz=v.z-P.z,d=hyp(dx,dz)||.01;
     if(!S.war&&S.score>=S.goal||hyp(d,v.y-P.y)>10.85*S.waveSize||!link(P.x,P.y+1.28,P.z,v.x,v.y+1.24,v.z))continue;
-    const rumble=clamp(60-d*3,28,51)+(v.tunedUntil>S.age?45:0);
+    const rumble=clamp(60-d*3,28,51)+(v.tunedUntil>S.age?(S.war?.ffa?20:45):0);
     const bass=clamp((wide?165:140)-d*(wide?7.5:9.5),44,wide?130:112);
     damageRival(v,Math.round(heavy?rumble:bass),false,dx/d,dz/d,v.x,v.y+1,v.z,act().q.toUpperCase());
     caught++;
     if(!v.dead&&v.kind!=='echo'){
-      v.vx=dx/d*12.5;v.vz=dz/d*12.5;v.vy=4.35;v.hitPause=heavy?1.72:.59;v.wait=heavy?1.97:1.04;v.wind=0;v.shots=0;
+      v.vx=dx/d*12.5;v.vz=dz/d*12.5;v.vy=4.35;v.hitPause=heavy?(S.war?.ffa?.5:1.72):.59;v.wait=heavy?1.97:1.04;v.wind=0;v.shots=0;
     }
   }
   if(!caught&&!S.free&&!P.encore)announce(act().q.toUpperCase(),'Get closer to hit rivals',1.16)
@@ -14887,7 +14917,10 @@ function playBeat(a,b){
   const x=a.x+rim*ax,z=a.z+rim*az,y=a.y+a.h*(a.shape?.62:.68);
   const d=hyp(ax,az);
   const mult=team===1&&!m.dedicated&&!m.delivery?1:[.8,1,1.17][prefs.level];
-  let dmg=bot?[18,14,24,16][a.role]:cart?a.heavy?23:10:a.kind==='tower'?34:38;
+  // FFA bots use a separate damage table. Their single hits leave no
+  // splash, while Wireless can keep dealing damage between those hits.
+  const pulses=m.ffa?[21,20,21,10]:[18,14,24,16];
+  let dmg=bot?pulses[a.role]:cart?a.heavy?23:10:a.kind==='tower'?34:38;
   a.cool=bot?[.63,.46,.87,.74][a.role]:cart?a.heavy?.88:1.04:a.kind==='tower'?.81:.72;
   a.fire=1;a.reveal=1;
   const ambush=m.delivery&&a.cloak>0?45:0;
@@ -18651,10 +18684,6 @@ function takeVinyl(m,a,count,catching=false){
     if(catching)announce('INTERCEPTED','You stole '+count+(count===1?' record':' records'),1.28)
   }
 }
-function leaveStarter(m,r,a){
-  return r===m.starter&&r.count===1&&a!==P&&
-    (!a.peer&&(m.opening?S.age<9&&!S.downs:a.team===1&&S.age<3.5))
-}
 function deliveryLoot(m,dt){
   for(let i=m.loot.length-1;i>=0;i--){
     const r=m.loot[i];r.age+=dt;
@@ -18662,7 +18691,6 @@ function deliveryLoot(m,dt){
     if(r.age<.16)continue;
     let who=null,best=Infinity;
     for(const a of m.actors){
-      if(leaveStarter(m,r,a))continue;
       if(a.dead||a===r.lock&&r.age<(r.lockUntil??.68)||Math.abs(a.y-r.y)>1.7)continue;
       const sq=(a.x-r.x)**2+(a.z-r.z)**2;
       if(sq>=best||sq>(a===P||a.peer?2.95:1.68)||!link(a.x,a.y+.75,a.z,r.x,r.y+.48,r.z))continue;
@@ -23016,8 +23044,7 @@ function knockoutStarts(){
     }
     if(best>=0)candidates.push(p)
   }
-  // Two staggered rows keep the opening reproducible even if a particular
-  // slot is initially occupied by a bot, or is selected by a guest.
+  // Pick eight separated spots before assigning any of them to a kit.
   const starts=[];
   for(const z of [-22,22])for(const x of [-46,-16,16,46]){
     let pick,best=Infinity;
@@ -23031,6 +23058,12 @@ function knockoutStarts(){
       if(cost<best){pick=p;best=cost}
     }
     starts.push(pick)
+  }
+  // Draw once per match, before any bot or player claims a seat. A kit
+  // gets no permanent corner advantage and reconnects keep their home.
+  for(let i=starts.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [starts[i],starts[j]]=[starts[j],starts[i]]
   }
   return {venue:S.venue,candidates,starts}
 }
@@ -23274,10 +23307,8 @@ function studioLanes(g){
   }
   return lanes
 }
-const deckStarts=[[-26,-8],[-25.5,8],[-20,10],[-20,-10],[-41,-8],[-40,8],[-19,-17],[-19,17],[-29,4],[-29,-6],[0,-23],[.4,24],[6.5,7.6],[7.2,-13],[-10,22],[-10,-12]];
-// The first 4v4 of this page visit opens on the high street. Soundcheck
-// never spends that opening. Replays and all respawns use normal starts.
-let playedDelivery=false;
+// Two ranks outside the scoring lanes. Both crews get the same run-in.
+const deckStarts=[[-40,-8],[-40,8],[-45,10],[-45,-10]];
 // A crew always returns to the same end of the estate. The far alcoves
 // let a trapped side escape by the alternate street or the back way.
 const homeStreets=[[-40,-8],[-40,8],[-45,-6],[-45,6],[-52,-10],[-52,8],[-55,-17],[-55,18],[-34,9],[-33,-8],[-32,17],[-33,-17]];
@@ -23286,24 +23317,19 @@ const alternateStreets=[
   ...[-60,-57,-53,-49,-45,-41,-37,-33,-29].flatMap(x=>[[x,-27],[x,27],[x,0]]),
   ...[-23,-19,-15,-11,-7,-3,3,7,11,15,19,23].flatMap(z=>[[-60,z],[-29,z]])
 ];
-const firstRun=[[41,-8],[40,8],[25.5,10],[30,-8]];
 function vinylSpawn(m,a,opening){
   if(m.ffa)return knockoutSpawn(m,a,opening);
-  const v=a===P?0:a.slot,team=m.reverseHome?-a.team:a.team;
+  const v=a.role,team=m.reverseHome?-a.team:a.team;
   if(m.practice)return deliveryNav.nearest(1.6,.14,-11.3);
   if(opening){
-    if(m.opening){
-      if(a===P)return deliveryNav.nearest(-.5,0,-4);
-      if(team<0){
-        const [x,z]=firstRun[v];
-        return deliveryNav.nearest(x,.14,z)
-      }
-    }
+    // Swap lanes inside each rank for both teams together. This keeps
+    // runners in opposite crews equally far from their first pressing.
+    const lane=m.swapLanes&&!m.crossfade?v^1:v;
     if(S.pitch){
-      const [x,z]=S.pitch.starts[discSide(team)*4+v];
+      const [x,z]=S.pitch.starts[discSide(team)*4+lane];
       return deliveryNav.nearest(x,0,z)
     }
-    const [x,z]=deckStarts[v];
+    const [x,z]=deckStarts[lane];
     return deliveryNav.nearest(x*team,.14,z)
   }
   const side=discSide(team);
@@ -23340,8 +23366,7 @@ function resetCourier(a){
 }
 function respawnCourier(a,m,opening=false){
   const p=vinylSpawn(m,a,opening);
-  const faceStudio=m.practice||opening&&m.opening&&a===P;
-  const focus=faceStudio?m.goals[0]:opening?{x:0,z:p.z}:m.loot.reduce((n,b)=>hyp(p.x-b.x,p.z-b.z)<hyp(p.x-n.x,p.z-n.z)?b:n,{x:0,z:Math.sign(p.z)*8});
+  const focus=m.practice?m.goals[0]:opening?{x:0,z:p.z}:m.loot.reduce((n,b)=>hyp(p.x-b.x,p.z-b.z)<hyp(p.x-n.x,p.z-n.z)?b:n,{x:0,z:Math.sign(p.z)*8});
   a.vinyl=0;a.vinylAim=false;a.vinylThrow=0;a.toss=null;
   if(a===P){
     resetHero(p.x,p.z,m.ffa?p.yaw:Math.atan2(focus.x-p.x,p.z-focus.z));
@@ -23519,23 +23544,33 @@ function beginDelivery(practice=false){
   prepareDeliveryMap();
   const ffa=!practice&&S.nextVariant===2;
   const reverse=!practice&&S.vsBots&&S.soloCrew===1;
-  const opening=!practice&&!ffa&&!playedDelivery&&!S.venue&&!reverse;
-  if(!practice&&!ffa)playedDelivery=true;
-  const m=S.war=deliveryState(practice,opening,!practice&&S.nextVariant===1);
+  const m=S.war=deliveryState(practice,!practice&&S.nextVariant===1);
   m.reverseCrew=m.reverseHome=reverse;
   if(ffa)initKnockout(m);
-  startDelivery(m,practice,opening)
+  startDelivery(m,practice)
 }
-function deliveryState(practice,opening,relay=false){
-  const first=practice||opening?0:Math.floor(Math.random()*4);
-  const second=practice?1:opening?7+Math.floor(Math.random()*3):4+Math.floor(Math.random()*6);
-  return {delivery:true,crossfade:!!(S.pitch&&relay),practice,opening,bots:[],enemies:[],actors:[],beams:[],phase:0,bank:0,beat:0,
-    score:[0,0],kills:[0,0],progress:0,assists:0,closed:false,cut:0,clock:0,turn:1,leg:0,westFirst:second>=7,
+function deliveryState(practice,relay=false){
+  // Both windows start on the cross street. The first rotation can go
+  // either way, independently of crew, role or joining order.
+  const flip=!practice&&S.pitch&&Math.random()<.5;
+  const first=flip?3:0,second=practice?1:flip?0:3;
+  const roll=practice?0:Math.floor(Math.random()*4);
+  return {delivery:true,crossfade:!!(S.pitch&&relay),practice,opening:false,bots:[],enemies:[],actors:[],beams:[],phase:0,bank:0,beat:0,
+    score:[0,0],kills:[0,0],progress:0,assists:0,closed:false,cut:0,clock:0,turn:1,leg:0,westFirst:roll<2,swapLanes:!!(roll&1),
     goals:[newStudio(first,0,practice?Infinity:42),newStudio(second,1,practice?Infinity:21)],used:[first,second],
     loot:[],flights:[],deliveries:[],empty:0,collect:0,pickup:0,justKO:0,bankedFX:0,flashTime:0,flick:0,
     overtime:0,extra:false,news:null, lost:0};
 }
-function startDelivery(m,practice,opening){
+// Two equal pickups per crew and a contested fifth pressing. Palmer's
+// parked vehicles make the west approach slightly longer at street level.
+function seedVinyl(m){
+  const z=S.venue===2?9:8;
+  const drops=[[-20,-z],[-20,z],[20,-z],[20,z],[S.pitch?0:-1,0]];
+  for(const [x,z] of drops){
+    const p=deliveryNav.nearest(x,.14,z);scatterVinyl(m,p.x,p.y,p.z,1)
+  }
+}
+function startDelivery(m,practice){
   booth.start(m);
   S.left=m.ffa?knockoutDuration:deliveryDuration;P.team=1;P.kind='player';P.role=S.hero;P.name=act().name;
   resetCourier(P);m.actors.push(P);
@@ -23544,31 +23579,19 @@ function startDelivery(m,practice,opening){
       const team=i<4?1:-1,role=i%4;
       if(team===1&&role===S.hero)continue;
       const a={...crewModel(i,team,role),kind:'bot',team,role,id:i,name:botNames[m.reverseCrew?i^4:i],
-        kills:0,deaths:0,slot:i<4?m.bots.length+1:i-4};
+        kills:0,deaths:0,slot:role};
       resetCourier(a);m.bots.push(a);m.actors.push(a);
       if(team<0&&!m.ffa)m.enemies.push(a);
       respawnCourier(a,m,true)
     }
     if(m.crossfade)pressMaster(m);
-    else if(!m.ffa)seedVinyl(m,opening)
+    else if(!m.ffa)seedVinyl(m)
   }
   if(practice&&S.venue)practiceStation(m,0,false);
   else respawnCourier(P,m,true);
   if(practice||m.ffa)return;
   if(m.crossfade)announce('CROSSFADE',S.venue===2?'Grab the master in the market. Pick either end.':'Grab the master on the bridge. Pick either end.',3.15);
-  else if(!opening)announce(S.venue?venues[S.venue].toUpperCase():'GRAB THE VINYL','KOs  +1     /     Throw through a lit window  +3 each',3.15)
-}
-function seedVinyl(m,opening){
-    // Loose first pressings pull the first skirmish into different lanes.
-    const drops=[[-20.5,-8],[20.5,-8],opening?[-.5,-9.5]:[.8,-9],
-      [-.8,9],[.4,opening||Math.random()<.5?23:-22]];
-    for(const [x,z] of drops){
-      const p=deliveryNav.nearest(x,.14,z);scatterVinyl(m,p.x,p.y,p.z,1)
-    }
-    // Give the player first refusal. This is an ordinary loose record
-    // after the grace period. A dropped stack never inherits protection.
-    m.starter=m.loot[opening?2:0];
-    if(opening)m.replyLane=deliveryNav.nearest(1,0,-11.5)
+  else announce(S.venue?venues[S.venue].toUpperCase():'GRAB THE VINYL','KOs  +1     /     Throw through a lit window  +3 each',3.15)
 }
 function courierThrow(a,m,g,level){
   const q=discOrigin(a);
@@ -23588,21 +23611,11 @@ function courierOrder(a,m,level){
   let best=Infinity,target=null;
   a.orderTime=rnd(.22,.35);
   if(carrying){
-    // Dead Air's first runner takes the inside lane for a readable
-    // counterthrow. They still have to win the pickup, reach the lane
-    // and clear the real geometry. Abandon the play if it breaks down.
-    const reply=m.opening&&a.team<0&&a.slot===3&&!a.deaths&&!a.throws&&
-      S.age<14&&m.goals[0].id===0&&a.x<26;
-    if(reply&&hyp(a.x-m.replyLane.x,a.z-m.replyLane.z)>.67){
-      a.plan='bank';a.goal=m.replyLane;return
-    }
     for(const g of m.goals){
-      const counter=reply&&g.id===0;
-      if(a.tossDelay<=0&&(counter||courierRange(a,g,level))){
+      if(a.tossDelay<=0&&courierRange(a,g,level)){
         const q=discOrigin(a);
         if(vinylLine(q,g.x,g.y,g.z)&&projectVinyl(m,q)){
-          a.aimAt=g;a.windup=counter?1.4:[.98,.74,.49][level];
-          if(counter)deliverySound('discAim',a.x,a.z);
+          a.aimAt=g;a.windup=[.98,.74,.49][level];
           a.plan='throw';a.goal=g;return
         }
       }
@@ -23619,7 +23632,6 @@ function courierOrder(a,m,level){
   }else{
     a.plan='loot';
     for(const l of m.loot){
-      if(leaveStarter(m,l,a))continue;
       if(l===a.skipLoot&&S.age<a.skipUntil||l.lock===a&&l.age<1.5)continue;
       // The nav graph contains steps and the bridge, but excludes the
       // tops of vans and awnings. Leave those pickups to human players.
@@ -25824,10 +25836,89 @@ const party=(()=>{
   function fail(message){
     const shown=!panel.hidden;
     leave();
-    if(shown){$('#onlineHint').hidden=false;$('#onlineHint').textContent=message}
+    if(shown){front.setup(S.nextVariant===2?'play':'delivery');$('#onlineHint').hidden=false;$('#onlineHint').textContent=message}
+  }
+  function layout(stream,draft){
+    $('.roomTop h2').textContent=stream?'Stream lobby':'Private lobby';
+    panel.classList.toggle('stream',stream);
+    $('#streamQueue').hidden=!stream||!!draft;
+    $('.sides').hidden=stream&&!draft;
+    $('#sideA').hidden=!!draft&&draft.side===4;
+    $('#sideB').hidden=!!draft&&draft.side===0;
+    $('.sides').classList.toggle('oneCrew',!!draft&&draft.side!==-1);
+    ready.hidden=!!draft;
+    handle.disabled=!!draft
+  }
+  function renderStream(){
+    const {members,host,id,queue,playing,round,draft,venue,variant,code,count}=state;
+    const self=members.find(m=>m.id===id),mine=id===host,locked=!mine||!!playing;
+    layout(true,draft);
+    panel.classList.toggle('ffa',variant===2);
+    $('#partyAct').hidden=true;
+    $('#partyCode').textContent=code;copy.disabled=false;
+    $('#partyCount').textContent=members.length+' / '+state.capacity+' players';
+    $('#partyHint').textContent='';
+    pickRow(rules,variant,locked);
+    pickRow(map,draft?.venue??venue,locked,variant===1);
+    if(draft||venue!==3){warmStreetArt(draft?.venue??venue);warmMap(draft?.venue??venue)}
+    start.hidden=!mine||!!draft;
+    if(draft){
+      $('#lobby').dataset.cover='artist';
+      $('#roomBrief').textContent='Round '+round+'   /   Match '+draft.number+(draft.number===1?'   ·   With host':'')+'   /   '+venues[draft.venue];
+      for(const el of [$('#sideA h3'),$('#sideB h3')])el.hidden=variant===2;
+      for(let i=0;i<8;i++){
+        const b=slots[i],you=draft.pick===i,who=draft.names[i];
+        b.disabled=!!who;
+        b.className='roomSeat'+(you?' mine isReady':who?'':' empty');
+        b.removeAttribute('aria-label');b.setAttribute('aria-pressed',String(you));
+        b.querySelector('small').textContent=who||recordActs[i].role;
+        b.querySelector('b').textContent=you?'✓ You':who?'':'Pick'
+      }
+      if(draft.pick>=0){
+        const hero=recordActs[draft.pick];
+        document.body.dataset.act=hero.art;
+        $('#partyAct').hidden=false;$('#partyHero').textContent=hero.name
+      }
+      $('#partyStatus').textContent=(draft.pick<0?'Choose your character   /   Auto-pick in ':'Starting in ')+count+'s';
+      return
+    }
+    const n=members.filter(p=>p.ready).length,spots=n?Math.ceil(n/Math.ceil(n/8)):0;
+    const order=members.slice().sort((a,b)=>{
+      const rank=p=>p.id===host?-1:p.room?33+p.room:p.ready?queue.indexOf(p.id):50;
+      return rank(a)-rank(b)
+    });
+    const grid=$('#streamQueue');
+    grid.replaceChildren();
+    for(const m of order){
+      const row=document.createElement('div'),num=document.createElement('b'),name=document.createElement('span');
+      row.className=(m.id===id?'self ':'')+(m.ready?'queued':m.room?'playing':'');
+      const pos=queue.indexOf(m.id)+1;
+      num.textContent=m.id===host?'Host':m.room?'M'+m.room:m.ready?'#'+pos:'–';
+      name.textContent=m.name;
+      name.title=m.name+(m.id===id?' (you)':'');
+      row.append(num,name);
+      if(mine&&m.id!==id&&!m.room){
+        const remove=document.createElement('button');
+        remove.textContent='×';remove.setAttribute('aria-label','Remove '+m.name);
+        remove.onclick=()=>{if(confirm('Remove '+m.name+' from this lobby?'))tell({t:'remove',id:m.id})};
+        row.append(remove)
+      }
+      grid.append(row)
+    }
+    $('#roomBrief').textContent=playing?'Round '+round+'   /   '+playing+' '+(playing===1?'match':'matches')+' in progress':
+      'Round '+(round+1)+'   /   '+n+' ready'+(n?'   /   '+Math.ceil(n/8)+(n>8?' matches':' match'):'');
+    ready.disabled=false;ready.setAttribute('aria-pressed',String(self.ready));
+    ready.textContent=self.ready?'Unready':playing?'Queue next':'Ready up';
+    start.disabled=!!playing||!self.ready;
+    start.textContent='Start round';
+    $('#partyStatus').textContent=mine?
+      (playing?'Waiting for matches to finish':n>8?'First '+(spots-1)+' in queue play with you':n>1?'All ready players join your match':'Share your invite to get players'):
+      self.ready?'Host queue   #'+(queue.indexOf(id)+1)+'   ·   Rotates each round':'Ready up to join the host queue'
   }
   function render(){
     if(!state||panel.hidden)return;
+    if(state.t==='stream')return renderStream();
+    layout(false);
     const {names,id,host:captain,code,count}=state;
     const live=names.filter(Boolean).length,n=state.ready.filter(Boolean).length;
     const mine=id===captain,canStart=n===live,locked=count>0;
@@ -25869,7 +25960,7 @@ const party=(()=>{
       (mine?'All players ready':'Waiting for '+names[captain]+' to start'):n+' of '+live+' players ready';
   }
   function show(){
-    visible(true);
+    visible(true);layout(false);
     $('#partyAct').hidden=true;$('#partyCount').textContent='';$('#partyCode').textContent='········';
     $('#partyStatus').textContent='';$('#partyHint').textContent='Connecting…';
     pickRow(rules,S.nextVariant,true);pickRow(map,S.randomMap?3:S.nextVenue,true);
@@ -25887,11 +25978,13 @@ const party=(()=>{
       if(socket!==ws)return;
       const o=JSON.parse(e.data);
       clearTimeout(timeout);
+      if(o.t==='error'&&o.full){leave();front.overflow(o);return}
       if(o.t==='error'){fail(o.message);return}
       if(o.t==='running'){
         leave();S.nextVariant=o.variant;S.nextVenue=o.venue;S.randomMap=false;airlink.liveInvite(o.code);front.setup(o.variant===2?'play':'delivery');return
       }
-      if(o.t==='waiting'){
+      if(o.t==='streamBusy'){$('#partyHint').textContent='All servers busy. Try again shortly.';return}
+      if(o.t==='waiting'||o.t==='stream'){
         state=o;address(o.code);render();return
       }
       if(o.t!=='launch'||!state||panel.hidden)return;
@@ -25902,7 +25995,7 @@ const party=(()=>{
       newGame(false,false,'delivery',{socket,seat:{...o,t:'seat',party:true}})
     }
   }
-  function open(code=''){
+  function open(code='',stream=false){
     if(ws||S.mode!=='home')return;
     if(code&&!/^[A-F0-9]{8}$/.test(code)){
       $('#onlineHint').textContent='Enter an eight-character lobby code.';$('#onlineHint').hidden=false;return
@@ -25911,7 +26004,7 @@ const party=(()=>{
     const url=new URL('delivery-ws',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';
     try{listen(new WebSocket(url))}catch{fail('Can’t reach the lobby. Try again.');return}
     timeout=setTimeout(()=>fail('Lobby connection timed out. Try again.'),15000);
-    ws.onopen=()=>tell({t:'party',name:handle.value.slice(0,14),build:document.body.dataset.online,
+    ws.onopen=()=>tell({t:stream?'stream':'party',name:handle.value.slice(0,14),build:document.body.dataset.online,
       role:S.hero,level:2,code,variant:S.nextVariant,venue:S.randomMap?3:S.nextVenue})
   }
   function init(){
@@ -25930,6 +26023,7 @@ const party=(()=>{
     };
     for(const b of map.children)b.onclick=()=>tell({t:'pitch',variant:state.variant,venue:+b.dataset.pick});
     $('#invite').onclick=()=>open();
+    $('#createStream').onclick=()=>open('',true);
     $('#joinFriends').onclick=()=>{
       const code=codeField.value.trim().toUpperCase();
       if(!code){codeField.focus();return}
@@ -25941,7 +26035,9 @@ const party=(()=>{
       handle.value=nameField.value;nameField.onchange();tell({t:'name',name:handle.value})
     };
     $('#leaveRoom').onclick=leave;
-    ready.onclick=()=>{if(state)tell({t:'ready',value:!state.ready[state.id]})};
+    ready.onclick=()=>{
+      if(state)tell({t:'ready',value:ready.getAttribute('aria-pressed')!=='true'})
+    };
     start.onclick=()=>tell({t:'start'});
     copy.onclick=async()=>{
       if(!state)return;
@@ -26022,7 +26118,7 @@ const airlink=(()=>{
   let fallback,offlineNote,retryUntil=0,attempted=0;
   const enabled=!!build&&/^https?:$/.test(location.protocol)&&(!host||!!hub);
   const nameInput=$('#playerName'),status=$('#onlineNote');
-  let privateMatch=false,offsets=[0,0,0,0];
+  let streamCode='',privateMatch=false,offsets=[0,0,0,0];
   let socket=null,id=-1,leader=-1,names=[],code='',prepared='',active=false,started=false,received=0;
   let nextSend=0,token='',reconnect,seq=0,sent=0,buttons=0,latched=null,pending=[],predicted=[],snapshots=[];
   let view=0,offset=[0,0,0],lastEvent=0,detail=false,stats={},lastFrame=0;
@@ -26041,7 +26137,7 @@ const airlink=(()=>{
       (stats.ping?'   ·   '+Math.round(stats.ping)+' ms':'');
     if(detail)status.textContent+='\n'+Math.round(stats.fps)+' FPS   ·   '+stats.hz+' Hz   ·   '+stats.ms+' ms/tick'+
       '\nJitter '+Math.round(stats.jitter)+' ms   ·   Gap '+Math.round(stats.gap)+' ms   ·   Δ '+Math.round(stats.correction*100)+' cm';
-    $('#roomInfo').textContent=(hub?'':'Room '+code+'   •   ')+humans+' live   /   '+(8-humans)+' bots   •   F3 stats';
+    $('#roomInfo').textContent=(hub?'':(streamCode?'Stream '+streamCode:'Room '+code)+'   •   ')+humans+' live   /   '+(8-humans)+' bots   •   F3 stats';
   }
   function notice(msg){
     $('#onlineHint').textContent=msg;
@@ -26079,7 +26175,7 @@ const airlink=(()=>{
     party.init();
     $('#copyRoom').onclick=async e=>{
       const b=e.currentTarget,url=new URL(location.href);
-      url.search='';url.hash='';url.searchParams.set('room',code);
+      url.search='';url.hash='';url.searchParams.set(streamCode?'lobby':'room',streamCode||code);
       if(S.war?.ffa)url.searchParams.set('mode','knockout');
       else if(S.war?.crossfade)url.searchParams.set('mode','crossfade');
       try{await navigator.clipboard.writeText(url.href);b.textContent='Link copied';setTimeout(()=>b.textContent='Copy invite',2000)}
@@ -26216,7 +26312,7 @@ const airlink=(()=>{
         clearPrediction();token=o.token;received=performance.now();
         send({t:'ping',at:received});
         offsets=o.offsets||[0,0,0,0];
-        id=o.id;leader=o.host;code=o.code;privateMatch=!!o.party;prepared=privateMatch?'':prepared;
+        id=o.id;leader=o.host;code=o.code;streamCode=o.stream||'';privateMatch=!!o.party;prepared=privateMatch?'':prepared;
         const venue=venueIndex(o.venue);
         S.nextVenue=venue;m.level=o.level??2;
         if(venue!==S.venue){
@@ -26608,12 +26704,32 @@ const airlink=(()=>{
 // run here, and the existing bot plays until the handover.
 const draft=(()=>{
   const panel=$('#draft'),list=$('#choices'),lock=$('#lockIn'),note=$('#draftNote');
+  const prompt=$('#draft .sectionLabel'),abilities=$('#draft [data-kit]');
   const titles=['Recorded Delivery','Crossfade','Knockout'];
   let socket=null,state=null,selected=-1,confirming=false,timeout;
+  function forming(o){
+    clearTimeout(timeout);
+    timeout=setTimeout(()=>fail('Connection lost. Find another match.'),12000);
+    panel.dataset.locked='true';prompt.textContent='Locked in';abilities.disabled=true;
+    if(o.venue!=null&&o.venue!==state.venue){
+      state.venue=o.venue;warmStreetArt(o.venue);warmMap(o.venue)
+    }
+    $('#draftMatch').textContent=matchLabel(state);
+    lock.textContent='Starts in '+o.count+'s';
+    note.textContent=(o.extended?'Player joining   ·   ':'')+o.names.filter(Boolean).length+' / 8 ready'+(o.choosing?'   ·   '+o.choosing+' choosing':'');
+    for(const b of list.children){
+      const i=+b.dataset.seat;
+      b.disabled=true;
+      b.querySelector('span').textContent=i===selected?'You':o.names[i]||recordActs[i].role;
+      b.classList.toggle('openSlot',!o.names[i])
+    }
+  }
   function cancel(){
     clearTimeout(timeout);
     const ws=socket;
     socket=state=null;selected=-1;confirming=false;
+    delete panel.dataset.locked;abilities.disabled=false;
+    prompt.textContent='Choose character';lock.textContent='Lock in';
     if(!ws)return;
     ws.onopen=ws.onclose=ws.onmessage=null;
     if(ws.readyState===1)ws.send(JSON.stringify({t:'leave'}));
@@ -26641,11 +26757,14 @@ const draft=(()=>{
     for(const b of list.children)b.setAttribute('aria-pressed',String(+b.dataset.seat===id));
     lock.disabled=false;note.textContent=''
   }
+  function matchLabel(o){
+    return (o.variant===2?'Free-for-all':titles[o.variant])+'   /   '+venues[o.venue]
+  }
   function choices(o){
     const first=!state,ffa=o.variant===2;
+    if(first||o.venue!==state.venue){warmStreetArt(o.venue);warmMap(o.venue)}
     state=o;
     if(first){
-      warmStreetArt(o.venue);warmMap(o.venue);
       panel.dataset.crew=ffa?'solo':o.side?'dead':'rinse';
       $('#crewTitle').textContent=ffa?'Knockout':o.side?'Dead Air':'Rinse Out';
       $('#draftDetails').hidden=false;
@@ -26659,14 +26778,14 @@ const draft=(()=>{
         b.onclick=()=>select(i);list.append(b)
       }
     }
-    $('#draftMatch').textContent=[ffa?'Free-for-all':titles[o.variant],venues[o.venue],o.live?'In progress':null].filter(Boolean).join('   /   ');
+    $('#draftMatch').textContent=matchLabel(o)+(o.live?'   /   In progress':o.startsIn?'   /   Starts in '+o.startsIn+'s':'');
     for(const b of list.children){
       const i=+b.dataset.seat,name=o.names[i];
       b.disabled=!!name;
       b.querySelector('span').textContent=name||recordActs[i].role;
       b.setAttribute('aria-label',recordActs[i].name+' · '+(name?'Taken by '+name:recordActs[i].role))
     }
-    if(o.conflict)confirming=false;
+    if(o.conflict)confirming=abilities.disabled=false;
     if(first){
       const wanted=Math.max(o.side,0)+prefs.hero;
       const open=[...list.children].find(b=>!b.disabled);
@@ -26697,7 +26816,9 @@ const draft=(()=>{
     ws.onmessage=e=>{
       if(socket!==ws)return;
       const o=JSON.parse(e.data);
+      if(o.t==='error'&&o.full){cancel();front.overflow(o);return}
       if(o.t==='error')return fail(o.message);
+      if(o.t==='forming'&&confirming&&o.id===selected)return forming(o);
       if(o.t==='choices'){
         if(!confirming||o.conflict){clearTimeout(timeout);choices(o)}
         return
@@ -26712,6 +26833,7 @@ const draft=(()=>{
   }
   lock.onclick=()=>{
     if(confirming||lock.disabled||!state||socket?.readyState!==1||state.names[selected])return;
+    abilities.disabled=true;
     confirming=lock.disabled=true;note.textContent='Joining…';
     socket.send(JSON.stringify({t:'lock',id:selected}));
     timeout=setTimeout(()=>fail('Connection lost. Find another match.'),12000)
@@ -26748,6 +26870,7 @@ const front=(()=>{
   // Live difficulty belongs to the server. Keep the solo preference separate.
   S.vsBots=!online&&!document.body.dataset.hub;
   S.randomMap=false;S.soloCrew=0;
+  let publicMap=3,crewPicked=false;
   let page='hero',mode='delivery',user=null,creating=false,previous='hero',revision=0;
   function show(id,cover='after'){
     $('#lobby').dataset.cover=cover;
@@ -26791,6 +26914,7 @@ const front=(()=>{
     S.nextVariant=+b.dataset.pick;mode=S.nextVariant===2?'play':'delivery';plan()
   };
   for(const b of venue.children)b.onclick=()=>{
+    if(online&&competitive()&&!S.vsBots)publicMap=+b.dataset.pick;
     S.randomMap=+b.dataset.pick===3;
     if(!S.randomMap)S.nextVenue=+b.dataset.pick;
     plan()
@@ -26798,6 +26922,12 @@ const front=(()=>{
   function opponents(bots){
     S.vsBots=bots;
     const live=competitive()&&online&&!bots;
+    if(online&&competitive()&&bots&&!crewPicked)S.soloCrew=Number(Math.random()<.5);
+    if(live&&!airlink.invited){
+      S.randomMap=publicMap===3;
+      if(!S.randomMap)S.nextVenue=publicMap;
+      plan()
+    }
     joinBar(false);
     $('.talent').hidden=mode==='trial'||live;
     $('#lobby').dataset.cover=mode==='trial'?'race':live?'crew':'artist';
@@ -26951,7 +27081,7 @@ const front=(()=>{
   function init(){
     $('#prevPage').onclick=back;
     if(!jam)[...$('#soloCrew').children].forEach((b,i)=>b.onclick=()=>{
-      S.soloCrew=i;pickRow($('#soloCrew'),i);selectAct(prefs.hero)
+      crewPicked=true;S.soloCrew=i;pickRow($('#soloCrew'),i);selectAct(prefs.hero)
     });
     for(const b of $$('[data-mode]'))b.onclick=()=>setup(b.dataset.mode);
     $('#modes').onkeydown=e=>{
@@ -26991,11 +27121,20 @@ const front=(()=>{
     if(airlink.invited||query.has('lobby'))setup(airlink.invited&&query.get('mode')==='knockout'?'play':'delivery');
     api('me').then(data=>{if(!user)identity(data.player)}).catch(()=>{})
   }
+  // Someone arriving from a full invite can play the same mode and map
+  // with the other viewers. A fresh search is always an explicit choice.
+  function overflow(o){
+    airlink.clearRoom();
+    publicMap=o.venue;S.vsBots=false;S.nextVariant=o.variant;S.randomMap=o.venue===3;
+    if(!S.randomMap)S.nextVenue=o.venue;
+    setup(o.variant===2?'play':'delivery');
+    $('#onlineHint').hidden=false;$('#onlineHint').textContent=o.message
+  }
   function findMatch(){
     show('draft','crew');
     draft.open()
   }
-  return {home,back,setup,enter,init,findMatch,get mode(){return mode},get instructions(){return mode==='delivery'||mode==='studio'?'':modes[mode][1]}}
+  return {home,back,setup,enter,init,findMatch,overflow,get mode(){return mode},get instructions(){return mode==='delivery'||mode==='studio'?'':modes[mode][1]}}
 })();
 
 const sharedScene=new Set(world.children);

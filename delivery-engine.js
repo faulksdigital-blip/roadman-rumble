@@ -248,7 +248,10 @@ function interceptPulse(o,dt,u=P,b=S.barrier,t=barrierTime(b,o,dt)){
     if(u===P)damageRival(v,b.super?37:16,false,b.nx,b.nz,v.x,v.y+1,v.z,'RETURNED');
     else wardHit(v,u,b.super?37:16,false,null,'RETURNED')
   }
-  if(!b.super&&(b.hp-=10)<=0){
+  // In FFA three primary shots break Detour. Weaker automated pulses
+  // (bot fire, Wireless) keep their existing wear. Road Closed is immune.
+  const wear=S.war?.ffa&&o.weapon?34:10;
+  if(!b.super&&(b.hp-=wear)<=0){
     if(u===P)S.barrier=null;else u.barrier=null;
     sparks(x,y,z,'gold',17)
   }
@@ -700,8 +703,10 @@ function firePulse(){
   const dir=cam.getWorldDirection(scratch),pos=cam.position;
   const dx=dir.x,dy=dir.y,dz=dir.z;
   const {target,wall,range,crit}=shotRay(pos.x,pos.y,pos.z,dx,dy,dz);
-  const ambush=P.cloak>0,big=S.hero===2;
-  P.cloak=0;S.shots++;P.delay=act().delay;P.kick=big?.215:.106;P.shot=1;
+  const ambush=P.cloak>0,big=S.hero===2,ffa=S.war?.ffa;
+  // In Knockout the Frontline has no crew to protect. Keep the shield
+  // immediate but give anyone approaching it a gap between blasts.
+  P.cloak=0;S.shots++;P.delay=big&&ffa?0.48:act().delay;P.kick=big?.215:.106;P.shot=1;
   S.shake=Math.max(S.shake,big?.004:.0013);
   if(!S.hero&&P.encore>0)P.delay*=.64;
   else P.ammo--;
@@ -709,19 +714,20 @@ function firePulse(){
   FM.fx(['shot','rapid','boom','chime'][S.hero],0,.88);
   const x=pos.x+dx*range,y=pos.y+dy*range,z=pos.z+dz*range;
   S.trails.push({x,y,z,life:.119,range,colour:crit?'#ffb427':S.hero?act().colour:'#b7fcff',shift:rnd(1)});
-  if(S.war?.delivery&&deliveryBlock({owner:P,x:pos.x,y:pos.y,z:pos.z,vx:x-pos.x,vy:y-pos.y,vz:z-pos.z},1,S.trails.at(-1))){
+  if(S.war?.delivery&&deliveryBlock({owner:P,weapon:true,x:pos.x,y:pos.y,z:pos.z,vx:x-pos.x,vy:y-pos.y,vz:z-pos.z},1,S.trails.at(-1))){
     if(!P.ammo)P.auto=true;
     return
   }
   if(target){
     S.hits++;if(crit)S.crits++;onDirect();
-    let amount=crit?56:30;
+    let amount=crit?56:ffa?28:30;
     if(S.hero===1){
-      amount=(crit?32:18)*clamp(1-(range-12)*.024,.55,1)+(ambush?perk(0,1)?80:45:0)
+      amount=(crit?32:ffa?22:18)*clamp(1-(range-12)*.024,.55,1)+(ambush?perk(0,1)?80:45:0)
     }else if(big){
-      amount=(crit?97:74)*clamp(1-(range-8-P.aim*7)*.04,.48,1)
+      const impact=ffa?(crit?80:52):(crit?97:74);
+      amount=impact*clamp(1-(range-8-P.aim*7)*.04,.48,1)
     }else if(S.hero===3){
-      amount=crit?72:42;
+      amount=crit?72:ffa?47:42;
       const v=nearestListener(target.x,target.y+1.15,target.z,9,target);
       if(v){
         S.trails.push({x:v.x,y:v.y+1.15,z:v.z,life:.119,colour:act().colour,from:{x,y,z}});
@@ -741,14 +747,16 @@ function firePulse(){
   if(big&&!S.free){
     let hit=!!target||!!wall?.site;
     for(const v of warTargets()){
-      if(v===target||v.dead)continue;
+      // A fresh rewind query returns new poses for the same actors.
+      // A direct hit and its cone must never both strike the same rival.
+      if(v.dead||(v.real||v)===(target?.real||target))continue;
       const a=v.x-pos.x,b=v.y+1.15-pos.y,c=v.z-pos.z;
       const d=hyp(a,b,c),along=a*dx+b*dy+c*dz;
-      if(along<=0||d>14||d*d-along*along>(.53+d*(.139-.075*P.aim))**2||!link(pos.x,pos.y,pos.z,v.x,v.y+1.15,v.z))continue;
-      if(S.war?.delivery&&deliveryBlock({owner:P,x:pos.x,y:pos.y,z:pos.z,vx:a,vy:b,vz:c},1))continue;
+      if(along<=0||d>(ffa?10:14)||d*d-along*along>(.53+d*(.139-.075*P.aim))**2||!link(pos.x,pos.y,pos.z,v.x,v.y+1.15,v.z))continue;
+      if(S.war?.delivery&&deliveryBlock({owner:P,weapon:true,x:pos.x,y:pos.y,z:pos.z,vx:a,vy:b,vz:c},1))continue;
       if(!hit){hit=true;S.hits++}
       S.trails.push({x:v.x,y:v.y+1.15,z:v.z,colour:act().colour,life:.119});
-      damageRival(v,Math.round(64-2.1*d),false,dx,dz,v.x,v.y+1.15,v.z,'BIG RIG')
+      damageRival(v,Math.round((64-2.1*d)*(ffa?.5:1)),false,dx,dz,v.x,v.y+1.15,v.z,'BIG RIG')
     }
   }
   if(!P.ammo)P.auto=true
@@ -773,12 +781,12 @@ function bassDrop(){
     if(v.dead||S.free)continue;
     const dx=v.x-P.x,dz=v.z-P.z,d=hyp(dx,dz)||.01;
     if(!S.war&&S.score>=S.goal||hyp(d,v.y-P.y)>10.85*S.waveSize||!link(P.x,P.y+1.28,P.z,v.x,v.y+1.24,v.z))continue;
-    const rumble=clamp(60-d*3,28,51)+(v.tunedUntil>S.age?45:0);
+    const rumble=clamp(60-d*3,28,51)+(v.tunedUntil>S.age?(S.war?.ffa?20:45):0);
     const bass=clamp((wide?165:140)-d*(wide?7.5:9.5),44,wide?130:112);
     damageRival(v,Math.round(heavy?rumble:bass),false,dx/d,dz/d,v.x,v.y+1,v.z,act().q.toUpperCase());
     caught++;
     if(!v.dead&&v.kind!=='echo'){
-      v.vx=dx/d*12.5;v.vz=dz/d*12.5;v.vy=4.35;v.hitPause=heavy?1.72:.59;v.wait=heavy?1.97:1.04;v.wind=0;v.shots=0;
+      v.vx=dx/d*12.5;v.vz=dz/d*12.5;v.vy=4.35;v.hitPause=heavy?(S.war?.ffa?.5:1.72):.59;v.wait=heavy?1.97:1.04;v.wind=0;v.shots=0;
     }
   }
   if(!caught&&!S.free&&!P.encore)announce(act().q.toUpperCase(),'Get closer to hit rivals',1.16)
@@ -818,7 +826,10 @@ function playBeat(a,b){
   const x=a.x+rim*ax,z=a.z+rim*az,y=a.y+a.h*(a.shape?.62:.68);
   const d=hyp(ax,az);
   const mult=team===1&&!m.dedicated&&!m.delivery?1:[.8,1,1.17][prefs.level];
-  let dmg=bot?[18,14,24,16][a.role]:cart?a.heavy?23:10:a.kind==='tower'?34:38;
+  // FFA bots use a separate damage table. Their single hits leave no
+  // splash, while Wireless can keep dealing damage between those hits.
+  const pulses=m.ffa?[21,20,21,10]:[18,14,24,16];
+  let dmg=bot?pulses[a.role]:cart?a.heavy?23:10:a.kind==='tower'?34:38;
   a.cool=bot?[.63,.46,.87,.74][a.role]:cart?a.heavy?.88:1.04:a.kind==='tower'?.81:.72;
   a.fire=1;a.reveal=1;
   const ambush=m.delivery&&a.cloak>0?45:0;
@@ -1220,10 +1231,6 @@ function takeVinyl(m,a,count,catching=false){
     if(catching)announce('INTERCEPTED','You stole '+count+(count===1?' record':' records'),1.28)
   }
 }
-function leaveStarter(m,r,a){
-  return r===m.starter&&r.count===1&&a!==P&&
-    (!a.peer&&(m.opening?S.age<9&&!S.downs:a.team===1&&S.age<3.5))
-}
 function deliveryLoot(m,dt){
   for(let i=m.loot.length-1;i>=0;i--){
     const r=m.loot[i];r.age+=dt;
@@ -1231,7 +1238,6 @@ function deliveryLoot(m,dt){
     if(r.age<.16)continue;
     let who=null,best=Infinity;
     for(const a of m.actors){
-      if(leaveStarter(m,r,a))continue;
       if(a.dead||a===r.lock&&r.age<(r.lockUntil??.68)||Math.abs(a.y-r.y)>1.7)continue;
       const sq=(a.x-r.x)**2+(a.z-r.z)**2;
       if(sq>=best||sq>(a===P||a.peer?2.95:1.68)||!link(a.x,a.y+.75,a.z,r.x,r.y+.48,r.z))continue;
@@ -1723,10 +1729,8 @@ function studioLanes(g){
   }
   return lanes
 }
-const deckStarts=[[-26,-8],[-25.5,8],[-20,10],[-20,-10],[-41,-8],[-40,8],[-19,-17],[-19,17],[-29,4],[-29,-6],[0,-23],[.4,24],[6.5,7.6],[7.2,-13],[-10,22],[-10,-12]];
-// The first 4v4 of this page visit opens on the high street. Soundcheck
-// never spends that opening. Replays and all respawns use normal starts.
-let playedDelivery=false;
+// Two ranks outside the scoring lanes. Both crews get the same run-in.
+const deckStarts=[[-40,-8],[-40,8],[-45,10],[-45,-10]];
 // A crew always returns to the same end of the estate. The far alcoves
 // let a trapped side escape by the alternate street or the back way.
 const homeStreets=[[-40,-8],[-40,8],[-45,-6],[-45,6],[-52,-10],[-52,8],[-55,-17],[-55,18],[-34,9],[-33,-8],[-32,17],[-33,-17]];
@@ -1735,24 +1739,19 @@ const alternateStreets=[
   ...[-60,-57,-53,-49,-45,-41,-37,-33,-29].flatMap(x=>[[x,-27],[x,27],[x,0]]),
   ...[-23,-19,-15,-11,-7,-3,3,7,11,15,19,23].flatMap(z=>[[-60,z],[-29,z]])
 ];
-const firstRun=[[41,-8],[40,8],[25.5,10],[30,-8]];
 function vinylSpawn(m,a,opening){
   if(m.ffa)return knockoutSpawn(m,a,opening);
-  const v=a===P?0:a.slot,team=m.reverseHome?-a.team:a.team;
+  const v=a.role,team=m.reverseHome?-a.team:a.team;
   if(m.practice)return deliveryNav.nearest(1.6,.14,-11.3);
   if(opening){
-    if(m.opening){
-      if(a===P)return deliveryNav.nearest(-.5,0,-4);
-      if(team<0){
-        const [x,z]=firstRun[v];
-        return deliveryNav.nearest(x,.14,z)
-      }
-    }
+    // Swap lanes inside each rank for both teams together. This keeps
+    // runners in opposite crews equally far from their first pressing.
+    const lane=m.swapLanes&&!m.crossfade?v^1:v;
     if(S.pitch){
-      const [x,z]=S.pitch.starts[discSide(team)*4+v];
+      const [x,z]=S.pitch.starts[discSide(team)*4+lane];
       return deliveryNav.nearest(x,0,z)
     }
-    const [x,z]=deckStarts[v];
+    const [x,z]=deckStarts[lane];
     return deliveryNav.nearest(x*team,.14,z)
   }
   const side=discSide(team);
@@ -1789,8 +1788,7 @@ function resetCourier(a){
 }
 function respawnCourier(a,m,opening=false){
   const p=vinylSpawn(m,a,opening);
-  const faceStudio=m.practice||opening&&m.opening&&a===P;
-  const focus=faceStudio?m.goals[0]:opening?{x:0,z:p.z}:m.loot.reduce((n,b)=>hyp(p.x-b.x,p.z-b.z)<hyp(p.x-n.x,p.z-n.z)?b:n,{x:0,z:Math.sign(p.z)*8});
+  const focus=m.practice?m.goals[0]:opening?{x:0,z:p.z}:m.loot.reduce((n,b)=>hyp(p.x-b.x,p.z-b.z)<hyp(p.x-n.x,p.z-n.z)?b:n,{x:0,z:Math.sign(p.z)*8});
   a.vinyl=0;a.vinylAim=false;a.vinylThrow=0;a.toss=null;
   if(a===P){
     resetHero(p.x,p.z,m.ffa?p.yaw:Math.atan2(focus.x-p.x,p.z-focus.z));
@@ -1910,14 +1908,26 @@ function prepareDeliveryMap(){
     deliveryNav=createRewindNav();deliverySpots=deliveryStudios.map(studioLanes)
   }
 }
-function deliveryState(practice,opening,relay=false){
-  const first=practice||opening?0:Math.floor(Math.random()*4);
-  const second=practice?1:opening?7+Math.floor(Math.random()*3):4+Math.floor(Math.random()*6);
-  return {delivery:true,crossfade:!!(S.pitch&&relay),practice,opening,bots:[],enemies:[],actors:[],beams:[],phase:0,bank:0,beat:0,
-    score:[0,0],kills:[0,0],progress:0,assists:0,closed:false,cut:0,clock:0,turn:1,leg:0,westFirst:second>=7,
+function deliveryState(practice,relay=false){
+  // Both windows start on the cross street. The first rotation can go
+  // either way, independently of crew, role or joining order.
+  const flip=!practice&&S.pitch&&Math.random()<.5;
+  const first=flip?3:0,second=practice?1:flip?0:3;
+  const roll=practice?0:Math.floor(Math.random()*4);
+  return {delivery:true,crossfade:!!(S.pitch&&relay),practice,opening:false,bots:[],enemies:[],actors:[],beams:[],phase:0,bank:0,beat:0,
+    score:[0,0],kills:[0,0],progress:0,assists:0,closed:false,cut:0,clock:0,turn:1,leg:0,westFirst:roll<2,swapLanes:!!(roll&1),
     goals:[newStudio(first,0,practice?Infinity:42),newStudio(second,1,practice?Infinity:21)],used:[first,second],
     loot:[],flights:[],deliveries:[],empty:0,collect:0,pickup:0,justKO:0,bankedFX:0,flashTime:0,flick:0,
     overtime:0,extra:false,news:null, lost:0};
+}
+// Two equal pickups per crew and a contested fifth pressing. Palmer's
+// parked vehicles make the west approach slightly longer at street level.
+function seedVinyl(m){
+  const z=S.venue===2?9:8;
+  const drops=[[-20,-z],[-20,z],[20,-z],[20,z],[S.pitch?0:-1,0]];
+  for(const [x,z] of drops){
+    const p=deliveryNav.nearest(x,.14,z);scatterVinyl(m,p.x,p.y,p.z,1)
+  }
 }
 function courierThrow(a,m,g,level){
   const q=discOrigin(a);
@@ -1937,21 +1947,11 @@ function courierOrder(a,m,level){
   let best=Infinity,target=null;
   a.orderTime=rnd(.22,.35);
   if(carrying){
-    // Dead Air's first runner takes the inside lane for a readable
-    // counterthrow. They still have to win the pickup, reach the lane
-    // and clear the real geometry. Abandon the play if it breaks down.
-    const reply=m.opening&&a.team<0&&a.slot===3&&!a.deaths&&!a.throws&&
-      S.age<14&&m.goals[0].id===0&&a.x<26;
-    if(reply&&hyp(a.x-m.replyLane.x,a.z-m.replyLane.z)>.67){
-      a.plan='bank';a.goal=m.replyLane;return
-    }
     for(const g of m.goals){
-      const counter=reply&&g.id===0;
-      if(a.tossDelay<=0&&(counter||courierRange(a,g,level))){
+      if(a.tossDelay<=0&&courierRange(a,g,level)){
         const q=discOrigin(a);
         if(vinylLine(q,g.x,g.y,g.z)&&projectVinyl(m,q)){
-          a.aimAt=g;a.windup=counter?1.4:[.98,.74,.49][level];
-          if(counter)deliverySound('discAim',a.x,a.z);
+          a.aimAt=g;a.windup=[.98,.74,.49][level];
           a.plan='throw';a.goal=g;return
         }
       }
@@ -1968,7 +1968,6 @@ function courierOrder(a,m,level){
   }else{
     a.plan='loot';
     for(const l of m.loot){
-      if(leaveStarter(m,l,a))continue;
       if(l===a.skipLoot&&S.age<a.skipUntil||l.lock===a&&l.age<1.5)continue;
       // The nav graph contains steps and the bridge, but excludes the
       // tops of vans and awnings. Leave those pickups to human players.
@@ -2236,8 +2235,7 @@ function knockoutStarts(){
     }
     if(best>=0)candidates.push(p)
   }
-  // Two staggered rows keep the opening reproducible even if a particular
-  // slot is initially occupied by a bot, or is selected by a guest.
+  // Pick eight separated spots before assigning any of them to a kit.
   const starts=[];
   for(const z of [-22,22])for(const x of [-46,-16,16,46]){
     let pick,best=Infinity;
@@ -2251,6 +2249,12 @@ function knockoutStarts(){
       if(cost<best){pick=p;best=cost}
     }
     starts.push(pick)
+  }
+  // Draw once per match, before any bot or player claims a seat. A kit
+  // gets no permanent corner advantage and reconnects keep their home.
+  for(let i=starts.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [starts[i],starts[j]]=[starts[j],starts[i]]
   }
   return {venue:S.venue,candidates,starts}
 }
@@ -2513,8 +2517,8 @@ if(!venueIndex(venue))for(const [x,z,minX,maxX,minZ,maxZ,b,t,kind,index] of boxe
 }
 setVenueData(variant===1&&!venueIndex(venue)?1:venue,S.solids);
 deliveryNav=createRewindNav();deliverySpots=deliveryStudios.map(studioLanes);
-const m=S.war=deliveryState(false,!S.venue,variant===1);
-m.opening=false;m.dedicated=true;
+const m=S.war=deliveryState(false,variant===1);
+m.dedicated=true;
 if(variant===2)initKnockout(m);
 const players=m.actors,history=[],events=[];
 let tick=0,serial=0,viewTime=null;
@@ -2525,9 +2529,7 @@ for(let id=0;id<8;id++){
   resetCourier(a);players.push(a);m.bots.push(a);respawnCourier(a,m,true)
 }
 if(m.crossfade)pressMaster(m);
-else if(!m.ffa)for(const [x,z] of [[-20.5,-8],[20.5,-8],[-.5,-9.5],[-.8,9],[.4,23]]){
-  const p=deliveryNav.nearest(x,.14,z);scatterVinyl(m,p.x,p.y,p.z,1)
-}
+else if(!m.ffa)seedVinyl(m);
 // Only the final second of the actual scoring throw is needed. Centimetres
 // keep the one-off result message small and the same for every spectator.
 function startFinalShot(match,q){
@@ -2549,17 +2551,16 @@ function restore(a){
   for(const k in gearFields){a[k]=S[k];S[k]=null}
   P=observer
 }
-function spawn(a,initial,solo=false){
-  const p=solo?deliveryNav.nearest(-.5,0,-4):vinylSpawn(m,a,initial);
+function spawn(a,initial){
+  const p=vinylSpawn(m,a,initial);
   select(a);
-  resetHero(p.x,p.z,m.ffa?p.yaw:solo?0:Math.atan2(-p.x,0));
+  resetHero(p.x,p.z,m.ffa?p.yaw:Math.atan2(-p.x,0));
   Object.assign(a,{born:S.age,safe:m.ffa?2:initial?.9:1.92,hitPause:0,fall:0,respawn:0,vinyl:0,vinylThrow:0,
     toss:null,mark:0,hit:0,fire:0,wind:0,aimAt:null,speed:0,reveal:0,credit:6,
     lastInput:tick,inbox:[],tunedUntil:0,taggers:{},snap:(a.snap||0)+1});
   restore(a)
 }
-function occupy(id,name,resume=false,solo=false,newPlayer=false){
-  solo=solo&&!S.venue&&!m.ffa;
+function occupy(id,name,resume=false,_solo=false,newPlayer=false){
   const a=players[id];
   a.peer=true;a.name=name;a.inbox=[];a.ack=a.received=0;a.credit=4;a.lastInput=tick;
   if(!resume){
@@ -2577,14 +2578,12 @@ function occupy(id,name,resume=false,solo=false,newPlayer=false){
     // Take over the live slot without resetting health, loot or the KO timer.
     const state={x:a.x,y:a.y,z:a.z,born:a.born,yaw:Math.PI-a.yaw,vinyl:a.vinyl,hp:a.hp,dead:a.dead,
       respawn:a.respawn,fall:a.fall,ground:a.ground,vy:a.vy,safe:m.ffa?a.safe:0};
-    spawn(a,true,solo);
+    spawn(a,true);
     if(tick>0){
       Object.assign(a,state);
       a.hp=Math.min(a.hp,a.max)
     }
-    if(solo){m.opening=true;m.starter=m.loot[2];m.replyLane=deliveryNav.nearest(1,0,-11.5)}
   }
-  if(players.filter(v=>v.peer).length>1)m.opening=false
 }
 function vacate(id){
   const a=players[id];
@@ -2598,7 +2597,7 @@ function vacate(id){
   respawnCourier(a,m,true);
   Object.assign(a,keep,{peer:false,name:botNames[id],cloak:0,vinylAim:false,inbox:[],
     barrier:null,radioBox:null,garden:null});
-  a.hp=Math.min(a.hp,a.max);m.opening=false
+  a.hp=Math.min(a.hp,a.max)
 }
 function report(kind,...values){
   events.push([++serial,kind,...values]);
@@ -2747,6 +2746,13 @@ function personal(id){
   return {ack:a.ack,motion:packMotion(a),choices:a.choices,ult:netRound(a.ultimate),progress:netRound(a.progress),
     assists:a.assists,attacker:a.attacker,throwing:a.toss?.seq||0,opening:m.opening}
 }
-return {step,snapshot,personal,occupy,vacate,input,players,m,S,
+// Leave a fresh Quick Play arrival time to select a character and play.
+// Protect match point in each mode without changing any scoring or clocks.
+function accepting(){
+  if(S.left<=25||m.extra||m.buzzer||m.closed)return false;
+  if(m.ffa)return players.every(a=>a.banked<knockoutLimit-4);
+  return Math.max(...m.score)<scoreLimit(m)-(m.crossfade?3:9)
+}
+return {step,snapshot,personal,occupy,vacate,input,players,m,S,accepting,
   layout:{streetPressings,rooftopStep,deliveryLoot,scatterVinyl,nav:deliveryNav,lanes:deliverySpots,windows:deliveryStudios,canStand,groundHeight,link,vinylSpawn,travel,body,vinylLine,projectVinyl}}
 }

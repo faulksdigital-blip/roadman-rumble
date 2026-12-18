@@ -6,7 +6,10 @@ const {randomBytes,randomInt,createHash}=require('crypto');
 const fs=require('fs'),path=require('path');
 
 const LIVE_LEVEL=2,RANDOM_VENUE=3;
-function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=null){
+function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=null,fillMs=12000){
+  // A new arrival may still need to read the kits. Extend only near the
+  // deadline, by at most six seconds in total per search.
+  const pickGrace=Math.min(6000,Math.floor(fillMs/2));
   const wss=new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:{
     serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:1024,
     zlibDeflateOptions:{level:1,memLevel:5}
@@ -27,13 +30,14 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       send(ws,json)
     }
   }
+  const streams=require('./stream-rooms')({rooms,send,reject,label,startGame,startSeat,roster,drawVenue,dropRoom});
   // The lobby captain may start the round. Only the server can advance it.
   const STEP=1000/60;
   function stopRound(r){
     clearTimeout(r.pump);r.game=null;r.reserved.fill(null)
   }
   function dropRoom(r){
-    dismissPicks(r);cancelStart(r);stopRound(r);rooms.delete(r.code)
+    dismissPicks(r);cancelStart(r);stopRound(r);rooms.delete(r.code);streams.finish(r)
   }
   function publish(r){
     const frame=r.game.snapshot();
@@ -132,7 +136,8 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
         if(frames>=3||end){publish(r);frames%=3}
         if(end){
           stopRound(r);
-          if(r.party&&r.seats.some(Boolean))backToLobby(r);
+          if(r.stream)dropRoom(r);
+          else if(r.party&&r.seats.some(Boolean))backToLobby(r);
           else{
             dropRoom(r);
             for(const s of r.seats)if(s){s.match=null;s.close()}
@@ -152,7 +157,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     s.token=randomBytes(24).toString('hex');
     r.game.occupy(s.seat,s.label,resume,solo,!prior);
     const offsets=track(s,r,prior);
-    send(s,{t:type,offsets,code:r.code,host:r.host,id:s.seat,...rules(r),party:r.party,token:s.token})
+    send(s,{t:type,offsets,code:r.code,host:r.host,id:s.seat,...rules(r),party:r.party,stream:r.stream?.code,token:s.token})
   }
   function available(r,i){return !r.seats[i]&&!(r.reserved[i]?.until>Date.now())}
   // Reserve capacity on a crew, never a specific role, until Lock in.
@@ -169,7 +174,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function pickInfo(ws,conflict=false){
     const r=ws.picking;
-    send(ws,{t:'choices',...rules(r),side:ws.side,live:!!r.game,conflict,
+    send(ws,{t:'choices',...rules(r),side:ws.side,live:!!r.game,conflict,startsIn:secondsLeft(r),
       names:r.seats.map((s,i)=>s?s.label:available(r,i)?null:'Reconnecting')})
   }
   function dismissPicks(r){
@@ -184,7 +189,8 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   function cancelPick(ws){
     const r=ws.picking;if(!r)return;
     r.picks.delete(ws);ws.picking=null;
-    if(empty(r))dropRoom(r)
+    if(empty(r))dropRoom(r);
+    else if(r.formBy)formMatch(r)
   }
   function lockIn(ws,id){
     const r=ws.picking;
@@ -193,14 +199,18 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     }
     if(r.done||r.waiting)return reject(ws,'Match unavailable.');
     r.picks.delete(ws);ws.picking=null;
-    takePlace(ws,r,id,ws.pickName)
+    takePlace(ws,r,id,ws.pickName,true)
   }
   function quickMatch(jam,build,variant,venue){
     // Prefer human opponents over opening another match full of bots.
     let best=null,population=-1;
     for(const r of rooms.values()){
       if(r.jam!==jam||r.build!==build||r.inviteOnly||r.done||r.variant!==variant)continue;
-      if(venue!==RANDOM_VENUE&&r.venue!==venue)continue;
+      // Random is flexible until launch or the first fixed-map player.
+      if(venue!==RANDOM_VENUE&&r.venue!==venue&&(jam||r.game||r.selection!==RANDOM_VENUE))continue;
+      // Invitations and reconnects may still target the exact room. Fresh
+      // public searches shouldn't drop a player into the closing replay.
+      if(!jam&&r.game&&!r.game.accepting())continue;
       const humans=r.seats.filter(Boolean).length+r.picks.size;
       if(humans>population&&vacancy(r)){best=r;population=humans}
     }
@@ -216,11 +226,41 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     const seat=old||r.reserved[i];
     if(ws.player?.id!==seat.player?.id)return reject(ws,'Sign in again before rejoining.');
     if(old)collect(old,r);
+    if(r.stream)streams.resume(ws,seat);
     ws.label=seat.label;
     if(old){old.match=null;old.terminate()}
     r.reserved[i]=null;r.seats[i]=ws;ws.seat=i;ws.match=r;
     if(!r.seats[r.host])r.host=i;
     startSeat(ws,r,'seat',false,!!old,seat.stats);roster(r)
+  }
+  function secondsLeft(r){
+    return r.formBy?Math.max(0,Math.ceil((r.formBy-Date.now())/1000)):0
+  }
+  function showCountdown(r){
+    const names=r.seats.map(s=>s?.label||null),count=secondsLeft(r);
+    for(const s of r.seats)if(s)send(s,{t:'forming',id:s.seat,names,count,choosing:r.picks.size,
+      venue:r.venue,extended:r.formBy>r.baseBy});
+    for(const ws of r.picks)pickInfo(ws)
+  }
+  // Search from the first lock. No game instance, input, stats or bot
+  // movement until the whole group starts. Lock retries never buy time.
+  function formMatch(r,arrival=false){
+    if(!r.seats.some(Boolean)){cancelStart(r);roster(r);return}
+    const now=Date.now();
+    if(!r.formBy)r.baseBy=r.formBy=now+fillMs;
+    else if(arrival&&now<r.formBy)
+      r.formBy=Math.min(r.baseBy+pickGrace,Math.max(r.formBy,now+pickGrace));
+    if(!r.seats.every(Boolean)&&now<r.formBy){
+      clearTimeout(r.timer);
+      r.timer=setTimeout(()=>formMatch(r),Math.min(1000,r.formBy-now));
+      r.timer.unref();
+      showCountdown(r);return
+    }
+    cancelStart(r);
+    startGame(r);
+    const solo=r.seats.filter(Boolean).length===1;
+    for(const s of r.seats)if(s)startSeat(s,r,'seat',solo&&s.seat<4);
+    roster(r)
   }
   function roster(r){
     for(const ws of r.picks)pickInfo(ws);
@@ -237,15 +277,26 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     }
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req))
   });
+  function crew(r){
+    const left=spaces(r,0),right=spaces(r,4);
+    // One fair draw for each pair of arrivals. Count character selectors
+    // and reconnect holds so the next player balances the smaller crew.
+    if(left!==right||r.jam||r.variant===2)return left>=right?0:4;
+    // With equally many protected seats, help the side whose players
+    // are still reconnecting. A hold keeps its original seat either way.
+    const now=Date.now();
+    const absent=r.reserved.reduce((n,v,i)=>v?.until>now?n+(i<4?1:-1):n,0);
+    return absent?(absent>0?0:4):randomInt(2)*4
+  }
   function seat(r,role){
-    const left=spaces(r,0),right=spaces(r,4),first=left>=right?0:4;
+    const first=crew(r);
     if(available(r,first+role))return first+role;
-    if(left===right&&available(r,4-first+role))return 4-first+role;
+    if((r.jam||r.variant===2)&&spaces(r,0)===spaces(r,4)&&available(r,4-first+role))return 4-first+role;
     const best=r.seats.findIndex((_,i)=>available(r,i)&&(i&4)===first);
     return best>=0?best:r.seats.findIndex((_,i)=>available(r,i))
   }
-  function reject(ws,message){
-    send(ws,{t:'error',message});
+  function reject(ws,message,extra={}){
+    send(ws,{t:'error',message,...extra});
     ws.close()
   }
   function label(ws,name){
@@ -258,7 +309,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     return (typeof name==='string'?name:'').replace(/[^\p{L}0-9 ._-]/gu,'').trim().slice(0,14)||'DJ '+(slot+1)
   }
   function cancelStart(r){
-    clearInterval(r.timer);r.timer=null;r.count=0
+    clearInterval(r.timer);r.timer=null;r.count=0;r.formBy=r.baseBy=0
   }
   function waiting(r){
     const info={t:'waiting',code:r.code,host:r.host,names:r.seats.map(s=>s?.label||null),
@@ -324,49 +375,67 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     if(currentBuild&&build!==currentBuild)return reject(ws,'Refresh for the latest multiplayer build.');
     if(ws.jam&&(find||pre||msg.code||msg.variant))return reject(ws,'Quick play only.');
     if(msg.code&&!code)return reject(ws,'Check the eight-character code.');
+    if(ws.player&&streams.busy(ws.player.id))return reject(ws,'Already in a stream lobby.');
     if(ws.player&&Array.from(rooms.values()).some(room=>[...room.picks].some(s=>s.player?.id===ws.player.id)||room.seats.some(other=>other?.player?.id===ws.player.id)||
       room.reserved.some(seat=>seat?.until>Date.now()&&seat.player?.id===ws.player.id)))
       return reject(ws,'Already playing. Close the other match first.');
     const variant=[1,2].includes(msg.variant)?msg.variant:0;
     const venue=[1,2,RANDOM_VENUE].includes(msg.venue)?msg.venue:+(variant===1);
+    // An authenticated join supersedes a soft reconnect hold only after
+    // the exclusive reservation check above. A stream also owns a queue slot.
+    function releaseHolds(){
+      if(ws.player)for(const room of rooms.values()){
+        for(let i=0;i<8;i++)if(room.reserved[i]?.player?.id===ws.player.id){
+          streams.clearHold(room.reserved[i]);room.reserved[i]=null
+        }
+      }
+    }
+    if(msg.t==='stream'||streams.has(code)){
+      if(ws.jam||(!pre&&msg.t!=='stream'))return reject(ws,'Join the stream lobby first.');
+      releaseHolds();return streams.enter(ws,code,build,variant,venue,msg.name,role)
+    }
     let r=code?rooms.get(code):pre?null:quickMatch(ws.jam,build,variant,venue);
     if(pre&&code&&!r)return reject(ws,'Lobby closed or code not found.');
     if(r){
-      if(r.jam!==ws.jam)return reject(ws,'Match unavailable.');
+      if(r.stream||r.jam!==ws.jam)return reject(ws,'Match unavailable.');
       if(r.done)return reject(ws,'Round ending. Try again shortly.');
       if(r.build!==build)return reject(ws,'Refresh to match the current version.');
-      if(!vacancy(r))return reject(ws,'All eight places are taken.');
+      if(!vacancy(r))return reject(ws,'Room full. Quick Play finds another match.',{full:true,...rules(r)});
       if(pre&&!r.waiting){send(ws,{t:'running',code:r.code,...rules(r)});ws.close();return}
       if(!pre&&r.waiting)return reject(ws,'Join the lobby first.');
       if(r.waiting)cancelStart(r)
     }else{
       if(rooms.size>=16)return reject(ws,'All match rooms are busy. Try again shortly.');
       let id=code||randomBytes(4).toString('hex').toUpperCase();
-      while(rooms.has(id))id=randomBytes(4).toString('hex').toUpperCase();
+      while(rooms.has(id)||streams.has(id))id=randomBytes(4).toString('hex').toUpperCase();
       r={code:id,jam:ws.jam,inviteOnly:pre||!!code,party:pre,waiting:pre,count:0,selection:venue,variant,
         reserved:Array(8).fill(null),seats:Array(8).fill(null),picks:new Set(),host:-1,build};
       if(!pre)drawVenue(r);
       rooms.set(id,r)
     }
-    // A fresh authenticated join supersedes this player's soft holds.
-    // The guard above has already rejected an active or reserved seat.
-    if(ws.player)for(const room of rooms.values()){
-      for(let i=0;i<8;i++)if(room.reserved[i]?.player?.id===ws.player.id)room.reserved[i]=null
-    }
+    releaseHolds();
+    // Freeze the first explicit choice even if Random happened to draw
+    // the same map. No later search can move this group to another map.
+    const fixed=!code&&!ws.jam&&!r.inviteOnly&&!r.game&&
+      r.selection===RANDOM_VENUE&&venue!==RANDOM_VENUE;
+    if(fixed)r.selection=r.venue=venue;
     if(find){
-      ws.side=r.variant===2?-1:spaces(r,0)>=spaces(r,4)?0:4;
+      ws.side=r.variant===2?-1:crew(r);
       ws.picking=r;ws.pickName=msg.name;ws.pickUntil=Date.now()+90000;
-      r.picks.add(ws);pickInfo(ws);return
+      r.picks.add(ws);
+      if(r.formBy)formMatch(r,true);else if(fixed)showCountdown(r);else pickInfo(ws);
+      return
     }
     takePlace(ws,r,seat(r,role),msg.name)
   }
-  function takePlace(ws,r,id,name){
+  function takePlace(ws,r,id,name,locked=false){
     ws.seat=id;r.reserved[ws.seat]=null;ws.match=r;ws.ready=false;
     if(r.host<0)r.host=ws.seat;
     ws.label=label(ws,name);
     r.seats[ws.seat]=ws;
     if(r.waiting){waiting(r);return}
     const fresh=!r.game;
+    if(fresh&&!r.inviteOnly&&(locked||r.formBy||r.picks.size)){formMatch(r);return}
     if(fresh)startGame(r);
     startSeat(ws,r,'seat',fresh&&ws.seat<4);
     roster(r)
@@ -385,6 +454,11 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       let o;try{o=JSON.parse(buf)}catch{return}
       if(!o||typeof o!=='object')return;
       const r=ws.match;
+      if(ws.member&&!r){
+        if(o.t==='leave'){depart(true);ws.close();return}
+        if(ws.count<=12&&buf.length<600)streams.action(ws,o);
+        return
+      }
       if(ws.picking){
         if(o.t==='leave'){cancelPick(ws);ws.close();return}
         if(o.t==='lock'&&ws.count<=25)lockIn(ws,o.id);
@@ -392,7 +466,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       }
       if(!r){
         if(o.t==='resume')return resume(ws,o);
-        if((o.t==='join'||o.t==='party'||o.t==='find')&&buf.length<600)enter(ws,o);
+        if((o.t==='join'||o.t==='party'||o.t==='stream'||o.t==='find')&&buf.length<600)enter(ws,o);
         return
       }
       if(o.t==='leave'){depart(true);ws.close();return}
@@ -403,7 +477,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     ws.on('close',()=>depart(false));
     function depart(explicit){
       if(ws.picking)return cancelPick(ws);
-      const r=ws.match;if(!r)return;
+      const r=ws.match;if(!r){streams.leave(ws);return}
       ws.match=null;r.seats[ws.seat]=null;
       if(r.waiting)cancelStart(r);
       else if(r.game){
@@ -417,9 +491,10 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
         }
         r.game.vacate(ws.seat)
       }
+      if(r.stream)streams.leave(ws,r.reserved[ws.seat]);
       if(empty(r)){dropRoom(r);return}
       if(ws.seat===r.host)r.host=r.seats.findIndex(Boolean);
-      if(r.waiting)waiting(r);else roster(r)
+      if(r.waiting)waiting(r);else if(r.formBy)formMatch(r);else roster(r)
     }
   });
   // Ping at the protocol level so background tabs can still answer. Two
@@ -427,6 +502,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   const timer=setInterval(()=>{
     const now=Date.now();
     for(const r of rooms.values()){
+      if(r.stream&&r.waiting)continue;
       if(empty(r))dropRoom(r);
       else if(r.picks.size&&r.reserved.some(Boolean)){
         for(const ws of r.picks)pickInfo(ws)
@@ -434,11 +510,11 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     }
     for(const s of wss.clients){
       if(s.picking&&now>s.pickUntil){cancelPick(s);reject(s,'Pick timed out. Find another match.');continue}
-      if(now-s.lastSeen>4500||(!s.picking&&!s.match&&now-s.started>12000)){s.terminate();continue}
+      if(now-s.lastSeen>4500||(!s.member&&!s.picking&&!s.match&&now-s.started>12000)){s.terminate();continue}
       if(s.readyState===WebSocket.OPEN){s.pingAt=now;s.ping()}
     }
   },2000);
-  timer.unref();server.on('close',()=>{clearInterval(timer);for(const r of rooms.values())dropRoom(r)});
+  timer.unref();server.on('close',()=>{clearInterval(timer);for(const r of rooms.values())dropRoom(r);streams.close()});
 }
 function onlinePage(bytes,cache){
   const tag=createHash('sha256').update(bytes).digest('hex').slice(0,12);
