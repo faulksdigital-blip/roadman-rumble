@@ -12530,9 +12530,14 @@ function headline(){
   announce(act().x.toUpperCase(),['Free Bass Drop   /   Unlimited tape','Dash to disappear','Pulses returned to sender','Stay in the circle for faster chimes'][S.hero],1.74)
 }
 function makeBarrier(u,nx,nz,power,reflect=false,repair=false){
-  const lead=Math.min(1.64,Math.max(.65,ray(u.x,u.y+1,u.z,nx,0,nz,1.76)-.12));
+  let lead=Math.min(1.64,Math.max(power?.65:0,ray(u.x,u.y+1,u.z,nx,0,nz,1.76)-.12));
+  // Keep the foot of Detour clear of low cover that misses the eye ray.
+  if(!power){
+    while(lead>0&&!canStand(u.x+nx*lead,u.y,u.z+nz*lead,.13,1.5))lead=Math.max(0,lead-.12)
+  }
   const life=power?acts[2].duration:6;
-  return {x:u.x+nx*lead,z:u.z+nz*lead,y:u.y,nx,nz,life,maxLife:life,super:power,hp:100,max:100,hit:0,serial:Math.round(S.age*1000),reflect,repair}
+  return {x:u.x+nx*lead,z:u.z+nz*lead,y:u.y,nx,nz,life,maxLife:life,super:power,hp:100,max:100,hit:0,
+    fall:0,stopped:false,serial:Math.round(S.age*1000),reflect,repair}
 }
 function launchBarrier(power){
   S.barrier=makeBarrier(P,Math.sin(P.yaw),-Math.cos(P.yaw),power,perk(0,1),perk(0,2));
@@ -12544,10 +12549,23 @@ function advanceBarrier(b,u,nx,nz,dt){
   if(b.super){
     b.nx=nx;b.nz=nz;
     b.x=u.x+b.nx*1.46;b.z=u.z+b.nz*1.46;b.y=u.y-.1
-  }else if(!b.stopped){
-    const x=b.x+b.nx*3.12*dt,z=b.z+b.nz*3.12*dt,y=groundHeight(x,z,b.y+.25);
-    if(Math.abs(y-b.y)<.32&&canStand(x,y,z,.13,1.5)){b.x=x;b.z=z;b.y=y}
-    else b.stopped=true
+  }else{
+    // Only a solid face stops forward travel. Airborne casts and ledges
+    // use courier gravity, including when the shield has reached a wall.
+    const r=.13;
+    let floor;
+    if(!b.stopped){
+      const x=b.x+b.nx*3.12*dt,z=b.z+b.nz*3.12*dt;
+      floor=groundHeight(x,z,b.y+.25,r);
+      if(canStand(x,Math.max(floor,b.y),z,r,1.5)){b.x=x;b.z=z}
+      else b.stopped=true
+    }
+    if(b.stopped)floor=groundHeight(b.x,b.z,b.y+.25,r);
+    if(b.fall||b.y-floor>.32){
+      b.fall=Math.min(31,b.fall+22.5*dt);
+      b.y=Math.max(floor,b.y-b.fall*dt);
+      if(b.y===floor)b.fall=0
+    }else b.y=floor
   }
   return b
 }
@@ -26094,7 +26112,7 @@ function readControls(bits,yaw,pitch,replay=false){
   }
 }
 const gearFields={
-  barrier:['x','y','z','life','super','nx','nz','hp','hit','serial','reflect','repair','maxLife'],
+  barrier:['x','y','z','life','super','nx','nz','hp','hit','serial','reflect','repair','maxLife','fall','stopped'],
   garden:['x','y','z','life','super','radius','maxLife'],
   radioBox:['x','y','z','life','super','yaw','flash','tx','ty','tz','maxLife','wait']
 };
