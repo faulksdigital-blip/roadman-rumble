@@ -54,7 +54,7 @@ const acts=[
     ]
   },
   {
-    name:'Lil Meal Deal',role:'Flanker',art:'deal',colour:'#d6f54d',hp:100,mag:34,speed:1.1,delay:.078,
+    name:'Lil Meal Deal',role:'Flanker',art:'deal',colour:'#d6f54d',hp:110,mag:34,speed:1.1,delay:.078,
     line:'Already outside. Didn’t ring the bell.',tape:'Two-step',primary:'Rapid stereo taps. Strongest within 12 metres.',
     passive:'No lift',trait:'One extra jump in mid-air. Each costs 20 stamina.',
     e:'Express',cd:4.1,skill:'Dash in any direction and get your air jumps back.',
@@ -111,7 +111,7 @@ function startSet(trial){
 function jumpStock(){return S.hero===1?2:1}
 function resetKit(){
   P.max=P.hp=act().hp+(S.hero===2&&perk(1,2)?55:0);P.ammo=act().mag;
-  P.cloak=P.encore=P.chimes=0;P.tea=false;
+  P.cloak=P.encore=P.chimes=P.hitPause=0;P.tea=false;
   S.barrier=S.radioBox=S.garden=null
 }
 function pendingPerk(){
@@ -163,19 +163,21 @@ function useSkill(u,mx,mz){
     if(S.hero===2)launchBarrier(false);else wireless(false);
     u.dashCD=act().cd;return
   }
-  const fast=S.hero===1;
-  u.dashTime=fast?.228:.154;u.dashCD=fast&&u.encore>0?1.18:act().cd;u.slide=0;
-  const speed=fast?24:18.9;
-  u.vx=mx*speed;u.vz=mz*speed;u.vy=Math.max(0,u.vy);u.safe=Math.max(u.safe,.115);
-  if(fast){
+  startDash(u,S.hero,mx,mz);
+  if(S.hero===1){
     u.airJump=jumpStock();
     if(u.encore>0)u.cloak=2.6;
     if(perk(1,2)){fillTape();u.hp=Math.min(u.max,u.hp+20)}
   }else if(perk(0,1))fillTape();
   if(!replaying)FM.fx('dash')
 }
+function startDash(u,role,mx,mz){
+  const fast=role===1,speed=fast?24:18.9;
+  u.dashTime=fast?.228:.154;u.dashCD=fast&&u.encore>0?1.18:acts[role].cd;u.slide=0;
+  u.vx=mx*speed;u.vz=mz*speed;u.vy=Math.max(0,u.vy);u.safe=Math.max(u.safe,.115)
+}
 function useSpecial(){
-  if(P.dead||P.charge<99.99||P.mantle>0||S.mode!=='play'||S.trial)return;
+  if(P.dead||P.hitPause>0||P.charge<99.99||P.mantle>0||S.mode!=='play'||S.trial)return;
   if(S.hero===0||S.hero===2){
     if(S.hero===2&&perk(1,1))P.dashCD=0;
     bassDrop();return
@@ -189,7 +191,7 @@ function useSpecial(){
   P.charge=0
 }
 function headline(){
-  if(P.dead||P.mantle||P.encore>0||S.ultimate<100||S.mode!=='play'||S.trial)return;
+  if(P.dead||P.hitPause>0||P.mantle||P.encore>0||S.ultimate<100||S.mode!=='play'||S.trial)return;
   S.ultimate=0;P.encore=act().duration;P.dashCD=0;P.charge=100;
   P.energy=100;P.winded=false;P.safe=Math.max(P.safe,.37);P.bass=.82;fillTape();
   FM.fx('streak');FM.fx('bass',0,.67);
@@ -201,52 +203,87 @@ function headline(){
   }
   announce(act().x.toUpperCase(),['Free Bass Drop   /   Unlimited tape','Dash to disappear','Pulses returned to sender','Stay in the circle for faster chimes'][S.hero],1.74)
 }
+function makeBarrier(u,nx,nz,power,reflect=false,repair=false){
+  const lead=Math.min(1.64,Math.max(.65,ray(u.x,u.y+1,u.z,nx,0,nz,1.76)-.12));
+  const life=power?acts[2].duration:6;
+  return {x:u.x+nx*lead,z:u.z+nz*lead,y:u.y,nx,nz,life,maxLife:life,super:power,hp:100,max:100,hit:0,serial:Math.round(S.age*1000),reflect,repair}
+}
 function launchBarrier(power){
-  const nx=Math.sin(P.yaw),nz=-Math.cos(P.yaw);
-  const lead=Math.min(1.64,Math.max(.65,ray(P.x,P.y+1,P.z,nx,0,nz,1.76)-.12));
-  const life=power?act().duration:6;
-  S.barrier={x:P.x+nx*lead,z:P.z+nz*lead,y:P.y,nx,nz,life,maxLife:life,super:power,hp:100,max:100,hit:0,serial:Math.round(S.age*1000),reflect:perk(0,1),repair:perk(0,2)};
+  S.barrier=makeBarrier(P,Math.sin(P.yaw),-Math.cos(P.yaw),power,perk(0,1),perk(0,2));
   FM.fx('barricade')
 }
-function interceptPulse(o,dt){
-  const b=S.barrier;if(!b)return false;
-  const d=(o.x-b.x)*b.nx+(o.z-b.z)*b.nz,closing=-(o.vx*b.nx+o.vz*b.nz);
-  if(closing<=0||d<-.18||d>closing*dt+.09)return false;
-  const t=clamp(d/closing,0,dt),x=o.x+o.vx*t,y=o.y+o.vy*t,z=o.z+o.vz*t;
-  if(Math.abs((x-b.x)*b.nz-(z-b.z)*b.nx)>2.4||y<b.y||y>b.y+2.6)return false;
-  b.hit=1;P.hp=Math.min(P.max,P.hp+(perk(0,2)?18:6));P.charge=Math.min(100,P.charge+9);
-  sparks(x,y,z,'gold',10);soundLoc('block',x,z);gain(2);
-  const v=o.owner;
-  if((b.super||perk(0,1)&&b.maxLife-b.life<=2)&&v&&!v.dead&&!v.shape&&link(x,y,z,v.x,v.y+1,v.z)){
-    damageRival(v,b.super?37:16,false,b.nx,b.nz,v.x,v.y+1,v.z,'RETURNED')
+function advanceBarrier(b,u,nx,nz,dt){
+  b.hit=Math.max(0,b.hit-4.5*dt);
+  if((b.life-=dt)<=0)return null;
+  if(b.super){
+    b.nx=nx;b.nz=nz;
+    b.x=u.x+b.nx*1.46;b.z=u.z+b.nz*1.46;b.y=u.y-.1
+  }else if(!b.stopped){
+    const x=b.x+b.nx*3.12*dt,z=b.z+b.nz*3.12*dt,y=groundHeight(x,z,b.y+.25);
+    if(Math.abs(y-b.y)<.32&&canStand(x,y,z,.13,1.5)){b.x=x;b.z=z;b.y=y}
+    else b.stopped=true
   }
-  if(!b.super&&(b.hp-=10)<=0){S.barrier=null;sparks(x,y,z,'gold',17)}
+  return b
+}
+function barrierTime(b,o,dt){
+  if(!b)return Infinity;
+  const d=(o.x-b.x)*b.nx+(o.z-b.z)*b.nz,closing=-(o.vx*b.nx+o.vz*b.nz);
+  if(closing<=0||d<-.18||d>closing*dt+.09)return Infinity;
+  const t=clamp(d/closing,0,dt),x=o.x+o.vx*t,y=o.y+o.vy*t,z=o.z+o.vz*t;
+  return Math.abs((x-b.x)*b.nz-(z-b.z)*b.nx)>2.4||y<b.y||y>b.y+2.6?Infinity:t
+}
+function interceptPulse(o,dt,u=P,b=S.barrier,t=barrierTime(b,o,dt)){
+  if(!Number.isFinite(t))return false;
+  const x=o.x+o.vx*t,y=o.y+o.vy*t,z=o.z+o.vz*t;
+  b.hit=1;u.hp=Math.min(u.max,u.hp+(b.repair?18:6));u.charge=Math.min(100,u.charge+9);
+  sparks(x,y,z,'gold',10);soundLoc('block',x,z);
+  if(u===P)gain(2);
+  else{
+    u.blocks=(u.blocks||0)+1;
+    if(!u.peer)botGain(u,2);
+    else if(!u.encore)u.ultimate=Math.min(100,u.ultimate+2)
+  }
+  const v=o.owner;
+  if((b.super||b.reflect&&b.maxLife-b.life<=2)&&v&&!v.dead&&!v.shape&&link(x,y,z,v.x,v.y+1,v.z)){
+    if(u===P)damageRival(v,b.super?37:16,false,b.nx,b.nz,v.x,v.y+1,v.z,'RETURNED');
+    else wardHit(v,u,b.super?37:16,false,null,'RETURNED')
+  }
+  if(!b.super&&(b.hp-=10)<=0){
+    if(u===P)S.barrier=null;else u.barrier=null;
+    sparks(x,y,z,'gold',17)
+  }
   return true
 }
+function makeGarden(u,power,large=false){
+  const life=power?acts[3].duration:7;
+  return {x:u.x,z:u.z,y:groundHeight(u.x,u.z,u.y+.12),life,maxLife:life,radius:large?7.5:4.7,super:power}
+}
 function garden(power){
-  const life=power?act().duration:7;
-  S.garden={x:P.x,z:P.z,y:groundHeight(P.x,P.z,P.y+.12),life,maxLife:life,radius:perk(0,2)?7.5:4.7,super:power};
+  S.garden=makeGarden(P,power,perk(0,2));
   FM.fx('heal')
 }
 function wireless(power){
-  const life=power?act().duration:9;
+  S.radioBox=makeRadio(P,P.yaw,power);
+  FM.fx('wireless')
+}
+function makeRadio(u,yaw,power){
+  const life=power?acts[3].duration:9;
   // Favour a clear spot a step ahead on the same platform.
-  let x=P.x,z=P.z,y=groundHeight(x,z,P.y+.15);
+  let x=u.x,z=u.z,y=groundHeight(x,z,u.y+.15);
   for(const offset of [0,1,-1,2,-2,3]){
-    const xx=x+1.5*Math.sin(P.yaw+offset),zz=z-1.5*Math.cos(P.yaw+offset);
-    const yy=groundHeight(xx,zz,P.y+.24);
-    if(Math.abs(yy-y)<.36&&canStand(xx,yy,zz,.45,1)&&link(P.x,P.y+1,P.z,xx,yy+.77,zz)){
+    const xx=x+1.5*Math.sin(yaw+offset),zz=z-1.5*Math.cos(yaw+offset);
+    const yy=groundHeight(xx,zz,u.y+.24);
+    if(Math.abs(yy-y)<.36&&canStand(xx,yy,zz,.45,1)&&link(u.x,u.y+1,u.z,xx,yy+.77,zz)){
       x=xx;y=yy;z=zz;break
     }
   }
-  S.radioBox={x,y,z,life,maxLife:life,super:power,yaw:P.yaw,flash:0,tx:x,ty:y,tz:z,wait:.24};
-  FM.fx('wireless')
+  return {x,y,z,life,maxLife:life,super:power,yaw,flash:0,tx:x,ty:y,tz:z,wait:.24}
 }
 function nearestListener(x,y,z,radius,ignore=null){
   if(S.free)return null;
   let best=null,score=Infinity;
   for(const v of warTargets()){
-    if(v.dead||v===ignore||(v.real&&v.real===ignore?.real))continue;
+    if(v.dead||v.cloak>0||v===ignore||(v.real&&v.real===ignore?.real))continue;
     const d=hyp(v.x-x,v.y+1.15-y,v.z-z);
     const priority=d-(!ignore&&v.tunedUntil>S.age?40:0);
     if(d<radius&&priority<score&&link(x,y,z,v.x,v.y+1.15,v.z)){best=v;score=priority}
@@ -262,18 +299,7 @@ function kitStep(dt){
     P.cloak=Math.max(0,P.cloak-dt);
     if(perk(0,2))P.hp=Math.min(P.max,P.hp+dt*15)
   }
-  if(b){
-    b.hit=Math.max(0,b.hit-4.5*dt);
-    if((b.life-=dt)<=0)S.barrier=null;
-    else if(b.super){
-      b.nx=Math.sin(P.yaw);b.nz=-Math.cos(P.yaw);
-      b.x=P.x+b.nx*1.46;b.z=P.z+b.nz*1.46;b.y=P.y-.1
-    }else if(!b.stopped){
-      const x=b.x+b.nx*3.12*dt,z=b.z+b.nz*3.12*dt,y=groundHeight(x,z,b.y+.25);
-      if(Math.abs(y-b.y)<.32&&canStand(x,y,z,.13,1.5)){b.x=x;b.z=z;b.y=y}
-      else b.stopped=true
-    }
-  }
+  if(b)S.barrier=advanceBarrier(b,P,Math.sin(P.yaw),-Math.cos(P.yaw),dt);
   P.tea=false;
   if(g){
     if((g.life-=dt)<=0)S.garden=null;
@@ -291,6 +317,7 @@ function kitStep(dt){
     t.tx=v.x;t.ty=v.y+1.15;t.tz=v.z;t.yaw=Math.atan2(v.x-t.x,t.z-v.z);
     const tuned=v.tunedUntil>S.age;
     t.wait=t.super?.32:tuned?.42:.84;t.flash=1;soundLoc('chime',t.x,t.z,tuned?.72:.52);
+    if(S.war?.delivery&&deliveryBlock({owner:P,x:t.x,y:t.y+.78,z:t.z,vx:t.tx-t.x,vy:t.ty-t.y-.78,vz:t.tz-t.z},1,null,t))return;
     damageRival(v,t.super?23:tuned?21:8,false,Math.sin(t.yaw),-Math.cos(t.yaw),t.tx,t.ty,t.tz,'WIRELESS')
   }
 }
@@ -303,7 +330,7 @@ function body(x,z){
 }
 function resetHero(x,z,yaw=0){
   Object.assign(P,body(x,z),{charge:100,eye:1.63,yaw,pitch:-.021,aim:0,
-    dead:false,sprint:0,bob:0,run:0,roll:0,climb:null,beat:0,duck:0,draw:0,swayX:0,swayY:0,trigger:false,reload:0,bass:0,tap:0,stepOff:0});
+    dead:false,sprint:0,bob:0,run:0,roll:0,climb:null,beat:0,duck:0,draw:0,swayX:0,swayY:0,trigger:false,reload:0,bass:0,hitPause:0,tap:0,stepOff:0});
   for(const k of timerKeys)P[k]=0;
   resetKit();P.energy=100;P.airJump=jumpStock();P.wallUsed=P.winded=false;P.auto=false;P.safe=1.55;P.jumpBuf=0;P.jamTimer=0;P.shot=0;clearKeys()
 }
@@ -522,6 +549,15 @@ function heroStep(dt){
     }
     return
   }
+  // Only Bass Drop and Road Rage set this timer. Simulate their impulse
+  // here so local controls, server inputs and prediction replay all agree.
+  if(S.war?.delivery&&u.hitPause>0){
+    u.hitPause=Math.max(0,u.hitPause-dt);
+    u.jamTimer=Math.max(u.jamTimer,u.hitPause);
+    u.vx*=.975;u.vz*=.975;travel(u,dt);
+    u.eye=1.63-u.duck*.735+u.stepOff;
+    return
+  }
   if(u.reloadTimer<=0&&u.reload){u.ammo=act().mag;u.reload=0;motionFx('ready')}
   if(u.reloadTimer)u.reload=1-u.reloadTimer/1.28;
   const side=down('KeyD')-down('KeyA'),fwd=down('KeyW')-down('KeyS');
@@ -613,7 +649,7 @@ const gearFields={
   radioBox:['x','y','z','life','super','yaw','flash','tx','ty','tz','maxLife','wait']
 };
 function packGear(a){
-  if(!a.peer||a.dead)return null;
+  if(a.dead||!(a.barrier||a.garden||a.radioBox))return null;
   return Object.keys(gearFields).map(key=>a[key]?gearFields[key].map(k=>netRound(+a[key][k])):null)
 }
 function unpackGear(v,kit){
@@ -660,6 +696,7 @@ function firePulse(){
   if(P.dead||P.mantle||P.jamTimer||P.delay||P.reloadTimer||S.war?.delivery&&(P.vinylAim||P.vinylThrow>.22))return;
   P.tap=0;
   if(P.ammo===0){reloadDeck();return}
+  if(S.war?.ffa&&S.age-P.born<2)P.safe=0;
   const dir=cam.getWorldDirection(scratch),pos=cam.position;
   const dx=dir.x,dy=dir.y,dz=dir.z;
   const {target,wall,range,crit}=shotRay(pos.x,pos.y,pos.z,dx,dy,dz);
@@ -672,6 +709,10 @@ function firePulse(){
   FM.fx(['shot','rapid','boom','chime'][S.hero],0,.88);
   const x=pos.x+dx*range,y=pos.y+dy*range,z=pos.z+dz*range;
   S.trails.push({x,y,z,life:.119,range,colour:crit?'#ffb427':S.hero?act().colour:'#b7fcff',shift:rnd(1)});
+  if(S.war?.delivery&&deliveryBlock({owner:P,x:pos.x,y:pos.y,z:pos.z,vx:x-pos.x,vy:y-pos.y,vz:z-pos.z},1,S.trails.at(-1))){
+    if(!P.ammo)P.auto=true;
+    return
+  }
   if(target){
     S.hits++;if(crit)S.crits++;onDirect();
     let amount=crit?56:30;
@@ -704,6 +745,7 @@ function firePulse(){
       const a=v.x-pos.x,b=v.y+1.15-pos.y,c=v.z-pos.z;
       const d=hyp(a,b,c),along=a*dx+b*dy+c*dz;
       if(along<=0||d>14||d*d-along*along>(.53+d*(.139-.075*P.aim))**2||!link(pos.x,pos.y,pos.z,v.x,v.y+1.15,v.z))continue;
+      if(S.war?.delivery&&deliveryBlock({owner:P,x:pos.x,y:pos.y,z:pos.z,vx:a,vy:b,vz:c},1))continue;
       if(!hit){hit=true;S.hits++}
       S.trails.push({x:v.x,y:v.y+1.15,z:v.z,colour:act().colour,life:.119});
       damageRival(v,Math.round(64-2.1*d),false,dx,dz,v.x,v.y+1.15,v.z,'BIG RIG')
@@ -717,6 +759,7 @@ function reloadDeck(){
 }
 function bassDrop(){
   if(P.dead||P.charge<99.99||P.mantle>0||S.mode!=='play')return;
+  if(S.war?.ffa&&S.age-P.born<2)P.safe=0;
   const heavy=S.hero===2,wide=S.hero===0&&perk(1,1);
   P.charge=0;P.jamTimer=.26;P.bass=1;S.shake=.022;P.safe=Math.max(P.safe,.28);S.flash=.21;
   S.waveSize=wide?1.43:1;S.boost=.51;S.waveX=P.x;S.waveY=P.y+.27;S.waveZ=P.z;FM.fx('bass');
@@ -747,7 +790,7 @@ function movePulses(dt){
   for(let i=S.effects.length-1;i>=0;i--){
     const o=S.effects[i],len=hyp(o.vx,o.vy,o.vz)*dt;
     const target=o.target||P;
-    if(((!S.war||o.owner.team<0)&&interceptPulse(o,dt))||(airlink.live&&airlink.shield(o,dt))){S.effects[i]=S.effects[S.effects.length-1];S.effects.pop();continue}
+    if(S.war?.delivery?deliveryBlock(o,dt):(!S.war||o.owner.team<0)&&interceptPulse(o,dt)){S.effects[i]=S.effects[S.effects.length-1];S.effects.pop();continue}
     const a=o.vx*dt/len,b=o.vy*dt/len,c=o.vz*dt/len;
     const stop=ray(o.x,o.y,o.z,a,b,c,len,.06);o.life-=dt;
     o.x+=a*stop;o.y+=b*stop;o.z+=c*stop;
@@ -760,12 +803,13 @@ function movePulses(dt){
   }
 }
 function opponent(a,v){
-  return v&&v.team!==a.team&&!v.dead&&(v!==P&&!v.peer||v.cloak<=0&&v.safe<=.22)
+  if(S.war.ffa)return v&&v!==a&&!v.dead&&!(v.cloak>0)&&!(v.safe>0);
+  return v&&v.team!==a.team&&!v.dead&&!(v.cloak>0)&&!(v.safe>.22)
 }
 function traceBeat(a,b,x,y,z,tx,ty,tz){
   const m=S.war;
-  if(m.beams.length<48)m.beams.push({x,y,z,tx,ty,tz,life:.135,team:a.team,wide:!!a.shape||!!a.heavy});
-  if(hyp(P.x-x,P.z-z)<17)soundLoc(a.team===1?'crewCall':'enemy',x,z,a.shape?.65:.35)
+  if(m.beams.length<48)m.beams.push({x,y,z,tx,ty,tz,life:.135,team:m.ffa&&a!==P?-1:a.team,wide:!!a.shape||!!a.heavy});
+  if(hyp(P.x-x,P.z-z)<17)soundLoc(a.team===1&&!m.ffa?'crewCall':'enemy',x,z,a.shape?.65:.35)
 }
 function playBeat(a,b){
   const m=S.war,bot=a.kind==='bot',cart=a.kind==='cart',team=a.team;
@@ -777,10 +821,15 @@ function playBeat(a,b){
   let dmg=bot?[18,14,24,16][a.role]:cart?a.heavy?23:10:a.kind==='tower'?34:38;
   a.cool=bot?[.63,.46,.87,.74][a.role]:cart?a.heavy?.88:1.04:a.kind==='tower'?.81:.72;
   a.fire=1;a.reveal=1;
-  if(bot&&a.special<=0){
+  const ambush=m.delivery&&a.cloak>0?45:0;
+  if(m.delivery){
+    a.cloak=0;
+    if(a.role===1)a.cool=ambush?.13:.35;
+    if(a.encore>0&&(a.role===0||a.role===3&&a.tea))a.cool*=a.role===0?.64:.62
+  }else if(bot&&a.special<=0){
     a.special=rnd(7,10);a.action=.7;
     if(a.role===3){
-      for(const u of m.actors)if(!u.dead&&u.team===team&&u.kind!=='cart'&&hyp(u.x-a.x,u.z-a.z)<6&&Math.abs(u.y-a.y)<2.6)
+      for(const u of m.actors)if(!u.dead&&(m.ffa?u===a:u.team===team)&&u.kind!=='cart'&&hyp(u.x-a.x,u.z-a.z)<6&&Math.abs(u.y-a.y)<2.6)
         u.hp=Math.min(u.max,u.hp+22);
       sparks(a.x,a.y+.68,a.z,'blue',7)
     }else if(a.role===2)a.guard=2.1;
@@ -793,33 +842,34 @@ function playBeat(a,b){
     const dx=b.x+b.vx*lead+rnd(-drift,drift)-x,dz=b.z+b.vz*lead+rnd(-drift,drift)-z,
       dy=b.y+b.h*.6+rnd(-drift*.58,drift*.58)-y;
     const mag=speed/Math.max(.1,hyp(dx,dy,dz));
-    S.effects.push({x,y,z,vx:dx*mag,vy:dy*mag,vz:dz*mag,owner:a,target:b,life:1.32,damage:Math.round(mult*(a.shape?23:cart?a.heavy?11:6:dmg*(m.delivery?[.84,1,1.14][prefs.level]:m.rewind?.9:.67)))});
+    S.effects.push({x,y,z,vx:dx*mag,vy:dy*mag,vz:dz*mag,owner:a,target:b,life:1.32,damage:ambush+Math.round(mult*(a.shape?23:cart?a.heavy?11:6:dmg*(m.delivery?[.84,1,1.14][prefs.level]:m.rewind?.9:.67)))});
     soundLoc('enemy',a.x,a.z,a.shape?1.08:.81);return
   }
   const ty=b.y+(b.shape?1.89:b.h*.6);
   const pad=b.shape?Math.min(b.w*.5/Math.max(.001,Math.abs(ax)),b.d*.5/Math.max(.001,Math.abs(az)))+.006:0;
   const tx=b.x-ax*pad,tz=b.z-az*pad;
-  if(team===-1&&S.barrier&&acrossBarrierBetween(x,y,z,tx,ty,tz,a))return;
-  if(airlink.live&&airlink.shield({owner:a,x,y,z,vx:tx-x,vy:ty-y,vz:tz-z},1))return;
+  if(m.delivery){
+    if(deliveryBlock({owner:a,x,y,z,vx:tx-x,vy:ty-y,vz:tz-z},1))return
+  }else if(team===-1&&S.barrier&&acrossBarrierBetween(x,y,z,tx,ty,tz,a))return;
   traceBeat(a,b,x,y,z,tx,ty,tz);
   if(!b.shape&&!a.shape&&Math.random()<(cart?.13:bot?.17:.07))return;
   if(b.shape)dmg*=(cart?1.43:.74)*(1+m.phase*.38+(m.phase===3?1.4:0))*(b.kind==='hq'&&siteOf(-team,0).dead&&siteOf(-team,1).dead?1.5:1);
   if(b.guard>0)dmg*=.52;
-  wardHit(b,a,dmg*mult)
+  wardHit(b,a,dmg*mult+ambush)
 }
 function mixSight(a,b){
   return link(a.x,a.y+1.26,a.z,b.x,b.y+b.h*.61,b.z)
 }
 function mixTarget(a,m){
-  const level=a.team>0&&!m.dedicated?1:prefs.level,e=m.echo,range=[23,16,14,24][a.role]+level*1.75;
+  const level=a.team>0&&!m.dedicated&&!m.ffa?1:prefs.level,e=m.echo,range=[23,16,14,24][a.role]+level*1.75;
   let best=null,cost=1e6;
   for(const b of m.actors){
     if(!opponent(a,b))continue;
     const d=hyp(b.x-a.x,b.z-a.z,b.y-a.y);
     if(d>range||!mixSight(a,b))continue;
-    if(b.team<0)b.spotted=1.3;
+    if(!m.ffa&&b.team<0)b.spotted=1.3;
     const price=d+(a.target===b?-3:0)+(b.hp/b.max<.35?-3:0)
-      +(b===P?(level===2?-3:level===1?-1:2):0)-(b.runner?2:0)-(m.delivery&&b.vinyl?2+level:0);
+      +(b===P?(level===2?-3:level===1?-1:2):0)-(b.runner?2:0)-(m.ffa?b.best*1.5:m.delivery&&b.vinyl?2+level:0);
     if(price<cost){cost=price;best=b}
   }
   if(e&&a.team!==e.team&&e.guard<.24){
@@ -829,22 +879,23 @@ function mixTarget(a,m){
       if(d-priority<cost||e.hp<60)best=e
     }
   }
-  if(a.target!==best)a.wind=0;
+  if(a.target!==best){a.wind=0;a.engaged=a.flank=0}
   a.target=best;a.think=rnd(.105,.21)*(level===2?.76:1)
 }
 function mixCombat(a,m,dt){
   a.think-=dt;a.cool-=dt;a.special-=dt;a.action-=dt;a.guard-=dt;
-  if(a.hitPause>0){a.wind=0;return}
+  if(a.hitPause>0||m.ffa&&a.safe>0){a.wind=0;return}
   if(a.think<=0)mixTarget(a,m);
   const b=a.target;
-  if(!opponent(a,b)){a.wind=0;a.target=null;return}
+  if(!opponent(a,b)){a.wind=0;a.target=null;a.engaged=a.flank=0;return}
+  if(m.delivery&&botSkills(a,b,m,dt))return;
   if(a.cool>0)return;
-  a.wind+=dt/(a.team===1&&!m.dedicated?(m.delivery&&prefs.level===0?.33:.24):[.34,.235,.166][prefs.level]);
+  a.wind+=dt/(a.team===1&&!m.dedicated&&!m.ffa?(m.delivery&&prefs.level===0?.33:.24):[.34,.235,.166][prefs.level]);
   if(a.wind<1)return;
   a.wind=0;
   if(!mixSight(a,b)){a.think=0;a.target=null;return}
   playBeat(a,b);
-  if(a.team<0||m.dedicated)a.cool*=[1.14,.88,.8][prefs.level]
+  if(a.team<0||m.dedicated||m.ffa)a.cool*=[1.14,.88,.8][prefs.level]
 }
 // Shared street mesh, with a second floor on the station crossing. Paths
 // belong to individual runners, so a new interception never invalidates the
@@ -1114,7 +1165,7 @@ function crossfadeOrder(a,m){
   if(l&&(runner||a.slot===2||hyp(a.x-l.x,a.z-l.z)<14)){
     a.plan='loot';return l
   }
-  if(carrier){
+  if(carrier&&(!carrier.cloak||carrier.team===a.team)){
     if(carrier.team!==a.team&&(runner||a.slot===2||hyp(a.x-carrier.x,a.z-carrier.z)<20)){
       a.plan='hunt';return carrier
     }
@@ -1123,7 +1174,7 @@ function crossfadeOrder(a,m){
       return deliveryNav.nearest(carrier.x+(m.end===null?carrier.team*5:m.end?-5:5),carrier.y,carrier.z+(a.slot?3:-3))
     }
   }
-  a.plan='cover';return post||l||carrier||{x:0,z:8}
+  a.plan='cover';return post||l||{x:0,z:8}
 }
 function newStudio(id,slot,remaining){
   return {...deliveryStudios[id],slot,remaining}
@@ -1132,7 +1183,7 @@ function deliverySound(name,x,z,power=1){
   if(hyp(P.x-x,P.z-z)<35)soundLoc(name,x,z,power)
 }
 function scatterVinyl(m,x,y,z,count,lock=null){
-  if(count<=0||m.practice)return;
+  if(count<=0||m.practice&&!m.tutorial)return;
   // Snap a miss away from wall faces. A roof or gallery is a valid landing.
   let floor=groundHeight(x,z,y+.18,.065);
   if(Math.abs(x)>61.7||Math.abs(z)>28.75||!canStand(x,floor,z,.19,.63)){
@@ -1151,9 +1202,13 @@ function takeVinyl(m,a,count,catching=false){
   if(m.crossfade){m.carried=0;m.relay=null}
   a.vinyl+=count;a.reveal=Math.max(a.reveal||0,.75);
   a.navTime=0;a.orderTime=0;
+  if(a!==P&&!a.peer){
+    a.charge=Math.min(100,a.charge+22);a.dashCD=0;
+    if(catching){a.catches++;botGain(a,10)}
+  }
   if(a.peer){airlink.collected(a,catching);a.hp=Math.min(a.max,a.hp+25);if(catching)a.catches++}
   if(a===P){
-    if(!m.practice){
+    if(!m.practice||m.tutorial){
       P.hp=Math.min(P.max,P.hp+25);P.energy=100;P.winded=false;
       P.charge=Math.min(100,P.charge+22);P.dashCD=0;
       if(catching){P.catches++;gain(10)}
@@ -1313,7 +1368,7 @@ function slingVinyl(m,q){
   const a=q.owner;
   if(a.dead||!a.vinyl||m.closed)return;
   if(a===P&&airlink.guest()){airlink.toss(q);return}
-  if(!m.practice)a.vinyl-=q.count;
+  if(!m.practice||m.tutorial)a.vinyl-=q.count;
   airlink.thrown(q);
   q.trail=[];q.route=[{x:q.x,y:q.y,z:q.z}];m.flights.push(q);a.throws++;
   a.orderTime=0;a.navTime=0;a.reveal=1;
@@ -1369,6 +1424,10 @@ function flyVinyl(m,dt){
   }
 }
 function deliveryKO(m,v,src){
+  if(m.helpers?.has(v)){
+    for(const [a,t] of m.helpers.get(v))if(a!==src&&S.age-t<5.4)a.assists=(a.assists||0)+1;
+    m.helpers.delete(v)
+  }
   const slot=discSide(src.team);
   if(!m.crossfade)m.score[slot]++;
   m.kills[slot]++;
@@ -1394,7 +1453,7 @@ function bankVinyl(m,q){
   if(m.crossfade&&m.relay?.to===a&&S.age-m.relay.at<=12){
     const giver=m.relay.from;
     if(giver===P)m.assists++;
-    else if(giver.peer)giver.assists++
+    else giver.assists=(giver.assists||0)+1
   }
   m.relay=null;
   m.score[slot]+=points;a.banked+=q.count;a.best=Math.max(a.best,metres);
@@ -1408,13 +1467,14 @@ function bankVinyl(m,q){
     const d=m.drill;
     const hit=g.id===d.id&&q.bounces>=d.banks;
     if(hit){
-      const firstClear=m.cuts.size<bankSpots.length;
+      const firstClear=m.cuts.size<m.drill.total;
       d.made=true;m.cuts.add(d.i);
-      message=firstClear&&m.cuts.size===bankSpots.length?'ALL TEN BANKS':trick
+      message=firstClear&&m.cuts.size===m.drill.total?'ALL TEN BANKS':trick
     }else message=g.id!==d.id?'WRONG STUDIO':d.banks===2?'BANK IT TWICE':'BANK IT ONCE'
   }
   m.flashTime=.82;m.flashTeam=q.team;
   airlink.scored(a,q,trick,metres);
+  if(!mine&&!a.peer)botGain(a,6+q.count*2+(trick?9:0));
   if(mine){
     m.bankedFX=1.92;S.recent=null;
     if(!m.practice){gain(6+q.count*2+(trick?9:0));awardProgress(q.count*.64+(trick?.55:0))}
@@ -1677,6 +1737,7 @@ const alternateStreets=[
 ];
 const firstRun=[[41,-8],[40,8],[25.5,10],[30,-8]];
 function vinylSpawn(m,a,opening){
+  if(m.ffa)return knockoutSpawn(m,a,opening);
   const v=a===P?0:a.slot,team=m.reverseHome?-a.team:a.team;
   if(m.practice)return deliveryNav.nearest(1.6,.14,-11.3);
   if(opening){
@@ -1732,20 +1793,21 @@ function respawnCourier(a,m,opening=false){
   const focus=faceStudio?m.goals[0]:opening?{x:0,z:p.z}:m.loot.reduce((n,b)=>hyp(p.x-b.x,p.z-b.z)<hyp(p.x-n.x,p.z-n.z)?b:n,{x:0,z:Math.sign(p.z)*8});
   a.vinyl=0;a.vinylAim=false;a.vinylThrow=0;a.toss=null;
   if(a===P){
-    resetHero(p.x,p.z,Math.atan2(focus.x-p.x,p.z-focus.z));
-    P.safe=opening?.9:1.92;P.pitch=-.034;S.respawnAt=S.age;
+    resetHero(p.x,p.z,m.ffa?p.yaw:Math.atan2(focus.x-p.x,p.z-focus.z));
+    P.born=S.age;P.safe=m.ffa?2:opening?.9:1.92;P.pitch=-.034;S.respawnAt=S.age;
     if(m.practice){P.vinyl=1;P.pitch=.13}
     else if(!opening)FM.fx('ready');
     return
   }
   const hp=acts[a.role].hp;
   Object.assign(a,body(p.x,p.z),{dead:false,fall:0,hp,max:hp,pitch:0,
-    yaw:Math.atan2(focus.x-p.x,focus.z-p.z),px:p.x,py:p.y,pz:p.z,
+    safe:m.ffa?2:0,yaw:m.ffa?Math.PI-p.yaw:Math.atan2(focus.x-p.x,focus.z-p.z),px:p.x,py:p.y,pz:p.z,
     wind:0,fire:0,speed:0,mark:0,hit:0,hitPause:0,reveal:0,spotted:0,
     tunedUntil:0,tagged:-30,respawn:0,think:rnd(.02,.13),target:null,cool:.26,
     special:rnd(2.7,6.4),action:0,guard:0,hand:a.id%2?1:-1,stuck:0,navTime:0,
     tx:p.x,tz:p.z,ty:p.y,goal:focus,orderTime:0,windup:0,aimAt:null,plan:'push',
-    issued:S.age,born:S.age,tossDelay:.5,stall:0,lastX:p.x,lastZ:p.z,skipLoot:null,roof:null})
+    issued:S.age,born:S.age,tossDelay:.5,stall:0,lastX:p.x,lastZ:p.z,skipLoot:null,roof:null});
+  resetBotKit(a)
 }
 const streetPressings=[
   [-48.15,-15.5,3.38,1,0],[-29,14.91,3.24,0,1],
@@ -1863,13 +1925,14 @@ function courierThrow(a,m,g,level){
   const spread=[1.88,1.23,.78][level];
   const u=rnd(-spread,spread),v=rnd(-spread,spread);
   vinylLine(q,g.x+g.nz*u,g.y+v,g.z-g.nx*u);
-  a.vinylThrow=.52;a.toss=q;a.tossDelay=1.12;
+  a.vinylThrow=.52;a.cloak=0;a.toss=q;a.tossDelay=1.12;
   return true
 }
 function courierRange(p,g,level){
   return hyp(g.x-p.x,g.z-p.z)<[14,20,26][level]&&(p.x-g.x)*g.nx+(p.z-g.z)*g.nz>1.6
 }
 function courierOrder(a,m,level){
+  if(m.ffa)return knockoutOrder(a,m);
   const carrying=a.vinyl>0;
   let best=Infinity,target=null;
   a.orderTime=rnd(.22,.35);
@@ -1956,6 +2019,8 @@ function courierStep(a,m,dt){
     a.fall+=dt;if((a.respawn-=dt)<=0)respawnCourier(a,m);return
   }
   const level=prefs.level;
+  botKitStep(a,m,dt);
+  if(a.dead||m.closed)return;
   a.hit=Math.max(0,a.hit-4*dt);a.fire=Math.max(0,a.fire-6*dt);
   a.mark-=dt;a.spotted-=dt;a.reveal-=dt;a.hitPause-=dt;a.tossDelay-=dt;
   if(a.vinylThrow>0)wristStep(m,a,dt);
@@ -1963,6 +2028,7 @@ function courierStep(a,m,dt){
   if(a.hitPause>0){
     a.aimAt=null;a.wind=0;a.vx*=.9;a.vz*=.9;travel(a,dt);return
   }
+  if(a.goal?.cloak>0&&(m.ffa||a.goal.team!==a.team))a.orderTime=0;
   if(!a.aimAt&&!a.toss&&(a.orderTime-=dt)<=0)courierOrder(a,m,level);
   if(a.aimAt){
     const g=a.aimAt;
@@ -1976,7 +2042,7 @@ function courierStep(a,m,dt){
     return
   }
   if(a.vinylThrow<.28)mixCombat(a,m,dt);
-  if(m.closed)return;
+  if(m.closed||a.dead)return;
   const b=a.target,goal=a.goal;
   const lip=a.plan==='loot'&&!a.vinyl&&goal.lip;
   if(lip&&a.ground&&hyp(lip.start.x-a.x,lip.start.z-a.z)<.24&&m.loot.includes(goal)){
@@ -1990,13 +2056,19 @@ function courierStep(a,m,dt){
   const dx=a.tx-a.x,dz=a.tz-a.z,d=hyp(dx,dz)||.001;
   const dist=b?hyp(a.x-b.x,a.z-b.z):100;
   const rush=a.vinyl||a.plan==='cover'&&m.leg&&hyp(goal.x-a.x,goal.z-a.z)>7||a.plan==='loot'&&(m.crossfade||goal.count>=3||hyp(goal.x-a.x,goal.z-a.z)<6);
-  let speed=[5.45,6.35,5.04,5.48][a.role]*(a.team===1&&!m.dedicated&&level!==2?.96:[.86,.97,1.08][level]);
+  let speed=[5.45,6.35,5.04,5.48][a.role]*(a.team===1&&!m.dedicated&&!m.ffa&&level!==2?.96:[.86,.97,1.08][level]);
+  if(a.cloak>0)speed*=1.19;
   if(d<.14||b&&!rush&&dist<[9,5.2,4.3,11][a.role])speed=0;
   else if(b&&!rush)speed*=.79;
   let ax=speed*dx/d,az=speed*dz/d;
   if(b&&!rush&&dist>.5&&dist<17){
     const strafe=a.hand*Math.sin(S.age*2.58+a.id)*(level===2?3.1:1.65);
     ax+=(b.z-a.z)*strafe/dist;az+=(a.x-b.x)*strafe/dist
+  }
+  if(b&&!rush&&a.flank&&dist>.5){
+    // Cut across the short edge of a shield and fire from the far side.
+    const x=(b.x-a.x)/dist,z=(b.z-a.z)/dist;
+    ax=4*x+4.2*a.flank*z;az=4*z-4.2*a.flank*x
   }
   for(const v of m.actors){
     if(v===a||v.dead||Math.abs(a.y-v.y)>1.38)continue;
@@ -2018,7 +2090,7 @@ function courierStep(a,m,dt){
   }
   if(b||d>.22)a.yaw=angLerp(a.yaw,b?Math.atan2(b.x-a.x,b.z-a.z):Math.atan2(dx,dz),ease(13,dt));
   a.pitch=b?Math.atan2(b.y+b.h*.6-a.y-1.25,dist):0;
-  a.vx=lerp(a.vx,ax,ease(18,dt));a.vz=lerp(a.vz,az,ease(18,dt));
+  if(!a.dashTime){a.vx=lerp(a.vx,ax,ease(18,dt));a.vz=lerp(a.vz,az,ease(18,dt))}
   travel(a,dt);
   if(hyp(a.x-a.lastX,a.z-a.lastZ)>1){
     a.lastX=a.x;a.lastZ=a.z;a.stall=0
@@ -2028,7 +2100,7 @@ function courierStep(a,m,dt){
     if(a.stall>1.9&&a.plan==='loot'){a.skipLoot=goal;a.skipUntil=S.age+7;a.orderTime=0;a.stall=0}
   }
   a.speed=clamp(hyp(a.vx,a.vz)/6,0,1);
-  if(a.team===1&&S.garden&&Math.abs(a.y-S.garden.y)<2.35&&
+  if(!m.ffa&&a.team===1&&S.garden&&Math.abs(a.y-S.garden.y)<2.35&&
     hyp(a.x-S.garden.x,a.z-S.garden.z)<S.garden.radius&&link(S.garden.x,S.garden.y+.54,S.garden.z,a.x,a.y+1,a.z))
     a.hp=Math.min(a.max,a.hp+dt*(perk(0,2)?32:16))
 }
@@ -2052,13 +2124,14 @@ function deliveryStep(dt){
     // once, after impact, in the same closing beat with motion off.
     if(!m.signedOff&&m.cut<=2.2){
       m.signedOff=true;
-      booth.result(m)
+      if(!m.ffa)booth.result(m)
     }
     if(m.cut<=0)finishDelivery(m);
     return
   }
   m.clock+=dt;
   wristStep(m,P,dt);
+  if(m.tutorial)return m.tutorial.tick(m,dt);
   if(m.practice){P.charge=100;S.ultimate=100;P.energy=100;P.winded=false}
   if(!m.practice&&!m.buzzer){
     m.bank+=dt;
@@ -2066,9 +2139,13 @@ function deliveryStep(dt){
       m.bank-=1/30;m.beat++;
       for(let i=0;i<m.bots.length&&!m.closed;i++)courierStep(m.bots[m.beat%2?i:m.bots.length-1-i],m,1/30);
       if(m.closed)return;
-      deliveryLoot(m,1/30)
+      if(!m.ffa)deliveryLoot(m,1/30)
     }
     movePulses(dt)
+  }
+  if(m.ffa){
+    if(!m.closed&&S.left<=0)endKnockout(m);
+    return
   }
   flyVinyl(m,dt);
   if(m.practice||m.closed)return;
@@ -2101,13 +2178,312 @@ function deliveryStep(dt){
   booth.say(m,'sudden');
   m.buzzer=false;m.extra=true;announce('SUDDEN DEATH','Next point wins',2.3)
 }
+// Free-for-all uses the same combat, traversal and eight network seats as
+// Delivery. The crew bit only selects the outfit. The existing scoreboard
+// channels banked and best carry personal points and current bounty here.
+const knockoutLimit=30,knockoutDuration=300;
+function initKnockout(m){
+  m.ffa=true;m.opening=m.crossfade=false;m.champion=null;m.enemies=m.bots;
+  m.loot.length=m.flights.length=m.deliveries.length=0;
+  m.starter=m.guidance=null;S.left=knockoutDuration
+}
+function endKnockout(m){
+  if(m.closed)return;
+  const top=Math.max(...m.actors.map(v=>v.banked));
+  const leaders=m.actors.filter(v=>v.banked===top);
+  const who=m.champion=leaders.length===1?leaders[0]:null;
+  closeDelivery(m,!who?0:who===P?1:-1,who?who.name+' wins with '+top+' points.':'Level on '+top+' points.')
+}
+function knockoutKO(m,v,src){
+  const reward=1+v.best;
+  src.banked+=reward;
+  // A pulse can still land after its owner has gone down. Credit the
+  // points without carrying a posthumous bounty into the next life.
+  if(!src.dead)src.best=Math.min(3,src.best+1);
+  v.best=0;
+  const dx=v.x-src.x,dz=v.z-src.z;
+  v.koSide=(dx*Math.cos(v.yaw)-dz*Math.sin(v.yaw))/Math.max(1,hyp(dx,dz));
+  if(!m.dedicated&&(src===P||v===P))booth.knockout(m,v,src);
+  if(!m.dedicated&&src===P){
+    // A dropped online room can continue locally. Preserve the offset
+    // between the human's personal best and the score inherited from a bot.
+    if(m.earned!=null)m.earned+=reward;
+    S.recent={title:v.name,kind:'+'+reward+(reward>1?'  BOUNTY':'  KO'),time:1.5};
+    m.justKO=1.6
+  }
+  if(src.banked>=knockoutLimit)endKnockout(m)
+}
+
+// Sample the connected street graph once per venue. A spawn needs a flat
+// patch of pavement, standing room and a clear walk out in the facing
+// direction. Never start a player on a staircase, in the station or on top
+// of a van. Angles use the player's -Z forward convention.
+function knockoutStarts(){
+  const candidates=[];
+  for(let x=-57;x<=57;x+=6)for(let z=-25;z<=25;z+=5){
+    if(Math.abs(x)<39&&Math.abs(z)<18)continue;
+    const p=deliveryNav.nearest(x,.1,z);
+    if(p.y<-.02||p.y>.19||hyp(p.x-x,p.z-z)>2||
+       !canStand(p.x,p.y,p.z,.74,1.88))continue;
+    const facing=Math.atan2(-p.x,p.z);
+    let best=-1;
+    for(const offset of [0,.45,-.45,.9,-.9,1.35,-1.35]){
+      const yaw=facing+offset,dx=Math.sin(yaw),dz=-Math.cos(yaw);
+      const free=ray(p.x,p.y+1.22,p.z,dx,0,dz,13,.38);
+      const cost=free-4*Math.abs(offset);
+      if(free<5||cost<=best||!link(p.x,p.y+.62,p.z,p.x+dx*4,p.y+.62,p.z+dz*4,.35))continue;
+      best=cost;p.yaw=yaw
+    }
+    if(best>=0)candidates.push(p)
+  }
+  // Two staggered rows keep the opening reproducible even if a particular
+  // slot is initially occupied by a bot, or is selected by a guest.
+  const starts=[];
+  for(const z of [-22,22])for(const x of [-46,-16,16,46]){
+    let pick,best=Infinity;
+    for(const p of candidates){
+      let cost=hyp(p.x-x,p.z-z);
+      for(const q of starts){
+        const d=hyp(p.x-q.x,p.z-q.z);
+        cost+=Math.max(0,24-d)*10;
+        if(d<36&&link(p.x,p.y+1.42,p.z,q.x,q.y+1.42,q.z))cost+=20
+      }
+      if(cost<best){pick=p;best=cost}
+    }
+    starts.push(pick)
+  }
+  return {venue:S.venue,candidates,starts}
+}
+function knockoutSpawn(m,a,opening){
+  if(m.spawnPlan?.venue!==S.venue)m.spawnPlan=knockoutStarts();
+  const {starts,candidates}=m.spawnPlan;
+  const id=a===P&&!m.dedicated?S.hero:a.id;
+  if(opening)return starts[id];
+  // Keep a runner near their own corner when it's safe. Separation comes
+  // first, followed by cover, then a familiar stretch of street. A second
+  // death never forces a repeat spawn directly under a camper's reticle.
+  const home=starts[id];
+  let at=home,best=Infinity;
+  for(const p of candidates){
+    let nearest=Infinity;
+    for(const b of m.actors)if(b!==a&&!b.dead)nearest=Math.min(nearest,hyp(p.x-b.x,p.z-b.z));
+    let cost=nearest<18?1000+(18-nearest)*120:Math.max(0,25-nearest)*5;
+    cost+=.18*hyp(home.x-p.x,home.z-p.z)+.3*Math.max(0,Math.min(nearest,60)-33);
+    cost+=Math.max(0,20-hyp(a.x-p.x,a.z-p.z))*2;
+    if(cost>=best)continue;
+    for(const b of m.actors){
+      if(b===a||b.dead)continue;
+      const d=hyp(b.x-p.x,b.z-p.z);
+      if(d<45&&link(p.x,p.y+1.42,p.z,b.x,b.y+1.44,b.z))cost+=16+Math.max(0,39-d)*2
+    }
+    if(cost<best){best=cost;at=p}
+  }
+  return at
+}
+
+// A nearby streak is worth crossing a lane for. Spread out longer chases
+// so seven bots don't all track one runner on the other side of the map.
+function knockoutOrder(a,m){
+  a.orderTime=rnd(.22,.38);
+  let target=null,best=Infinity;
+  for(const v of m.actors){
+    if(!opponent(a,v))continue;
+    const d=hyp(a.x-v.x,a.z-v.z);
+    let cost=d-v.best*3-(a.goal===v?3:0);
+    if(d>13)for(const u of m.bots)if(!u.peer&&u!==a&&!u.dead&&u.goal===v)cost+=6;
+    if(cost<best){best=cost;target=v}
+  }
+  a.plan='hunt';
+  target??=deliveryNav.nearest(0,.14,0);
+  if(target!==a.goal){a.goal=target;a.navTime=0;a.stall=0}
+}
+// Shared by the solo match and the Node simulation. Never select a bot as
+// P. The player's controls, perk choices and predicted effects stay private.
+function resetBotKit(a){
+  Object.assign(a,{dashTime:0,dashCD:0,encore:0,cloak:0,bass:0,charge:100,chimes:0,
+    barrier:null,garden:null,radioBox:null,tea:false,botUltimate:a.botUltimate||0,
+    tuned:null,tunedTo:0,holdFire:0,engaged:0,flank:0})
+}
+function botGain(a,n){
+  if(!a.encore&&!a.dead)a.botUltimate=Math.min(100,a.botUltimate+n)
+}
+function botHit(a,v,damage,source){
+  if(a.dead)return;
+  const amount=Math.min(v.hp,damage);
+  botGain(a,amount*(source==='WIRELESS'||source==='RETURNED'?.031:.114)+(amount>=v.hp?7:0));
+  if(source)return;
+  a.charge=Math.min(100,a.charge+(a.role===1?2.2:4));
+  a.tuned=v;a.tunedTo=S.age+2.6;
+  if(a.role===3&&++a.chimes===3){a.chimes=0;a.hp=Math.min(a.max,a.hp+16)}
+}
+
+// All three paths (reticle, travelling pulse and bot vs bot beam) resolve
+// against the closest hostile barrier. A back-facing shot passes through.
+function deliveryBlock(o,dt,trail=null,radio=null){
+  const m=S.war;
+  let owner,shield,at=Infinity;
+  for(const a of m.actors){
+    const b=a===P?S.barrier:a.barrier;
+    if(!b||a.dead||(m.ffa?a===o.owner:a.team===o.owner.team))continue;
+    const t=barrierTime(b,o,dt);
+    if(t<at){at=t;owner=a;shield=b}
+  }
+  if(!owner)return false;
+  // Clip the visible beam to the same plane as the damage check. Clients
+  // predict the flash only. Health, reflection and charge stay on the server.
+  const x=o.x+at*o.vx,y=o.y+at*o.vy,z=o.z+at*o.vz;
+  if(trail)Object.assign(trail,{x,y,z,colour:'#ffc15a'});
+  if(radio)Object.assign(radio,{tx:x,ty:y,tz:z});
+  if(airlink.guest()){
+    if(trail){sparks(x,y,z,'gold',8);soundLoc('block',x,z,.68)}
+    return true
+  }
+  if(dt===1&&(m.dedicated||!trail))traceBeat(o.owner,owner,o.x,o.y,o.z,x,y,z);
+  return interceptPulse(o,dt,owner,shield,at)
+}
+function botRadio(a,m,t,dt){
+  if((t.life-=dt)<=0){a.radioBox=null;return}
+  t.flash=Math.max(0,t.flash-dt*6.1);
+  if((t.wait-=dt)>0)return;
+  t.wait=.144;
+  let target,score=Infinity;
+  for(const b of m.actors){
+    if(!opponent(a,b)||b.safe>0)continue;
+    const d=hyp(b.x-t.x,b.y+1.15-t.y-.78,b.z-t.z);
+    const cost=d-(a.tuned===b&&a.tunedTo>S.age?40:0);
+    if(d<20&&cost<score&&link(t.x,t.y+.78,t.z,b.x,b.y+1.15,b.z)){target=b;score=cost}
+  }
+  if(!target)return;
+  t.tx=target.x;t.ty=target.y+1.15;t.tz=target.z;t.yaw=Math.atan2(t.tx-t.x,t.z-t.tz);
+  const tuned=a.tuned===target&&a.tunedTo>S.age;
+  t.wait=t.super?.32:tuned?.42:.84;t.flash=1;
+  deliverySound('chime',t.x,t.z,tuned?.72:.52);
+  if(!deliveryBlock({owner:a,x:t.x,y:t.y+.78,z:t.z,vx:t.tx-t.x,vy:t.ty-t.y-.78,vz:t.tz-t.z},1,null,t))
+    wardHit(target,a,t.super?23:tuned?21:8,false,null,'WIRELESS')
+}
+function botKitStep(a,m,dt){
+  a.safe=Math.max(0,a.safe-dt);a.dashCD=Math.max(0,a.dashCD-dt);a.dashTime=Math.max(0,a.dashTime-dt);
+  a.encore=Math.max(0,a.encore-dt);a.cloak=Math.max(0,a.cloak-dt);a.bass=Math.max(0,a.bass-dt*2.5);
+  a.holdFire=Math.max(0,a.holdFire-dt);a.charge=Math.min(100,a.charge+dt*(a.role?4.2:2.65));
+  botGain(a,.71*dt);
+  if(a.barrier)a.barrier=advanceBarrier(a.barrier,a,Math.sin(a.yaw),Math.cos(a.yaw),dt);
+  const g=a.garden;
+  a.tea=false;
+  if(g){
+    if((g.life-=dt)<=0)a.garden=null;
+    else for(const b of m.actors){
+      if(b.dead||(m.ffa?b!==a:b.team!==a.team)||Math.abs(g.y-b.y)>=2.35||
+          hyp(b.x-g.x,b.z-g.z)>=g.radius||!link(g.x,g.y+.54,g.z,b.x,b.y+1,b.z))continue;
+      if(b===a)a.tea=true;
+      b.hp=Math.min(b.max,b.hp+dt*(b===a?21:16))
+    }
+  }
+  if(a.radioBox)botRadio(a,m,a.radioBox,dt)
+}
+
+function botDrop(a,m){
+  const heavy=a.role===2;
+  a.charge=0;a.bass=1;a.cool=Math.max(.26,a.cool);a.wind=0;
+  a.safe=Math.max(a.safe,.28);a.action=.8;
+  deliverySound('bass',a.x,a.z);
+  for(let i=S.effects.length-1;i>=0;i--){
+    const e=S.effects[i];
+    if((m.ffa?e.owner!==a:e.owner.team!==a.team)&&hyp(e.x-a.x,e.z-a.z)<10)S.effects.splice(i,1)
+  }
+  for(const v of m.actors){
+    if(v.dead||v.safe>0||(m.ffa?v===a:v.team===a.team))continue;
+    const dx=v.x-a.x,dz=v.z-a.z,d=hyp(dx,dz)||.01;
+    if(hyp(d,v.y-a.y)>10.85||!link(a.x,a.y+1.28,a.z,v.x,v.y+1.24,v.z))continue;
+    // Keep a reaction window when two CPUs converge on the same runner.
+    const rumble=clamp(60-d*3,28,51)+(a.tuned===v&&a.tunedTo>S.age?45:0);
+    const damage=(heavy?rumble:clamp(140-d*9.5,44,112))*[.37,.48,.57][prefs.level];
+    wardHit(v,a,Math.round(damage),false,null,acts[a.role].q.toUpperCase());
+    if(m.closed)return;
+    if(v.dead||v.hitPause>0)continue;
+    v.vx=dx/d*12.5;v.vz=dz/d*12.5;v.vy=4.35;v.wind=0;
+    v.hitPause=Math.max(v.hitPause||0,heavy?.76:.29);
+    if(v===P||v.peer)v.jamTimer=Math.max(v.jamTimer,v.hitPause)
+  }
+}
+function botGhost(a,life){
+  a.cloak=life;a.wind=0;a.reveal=a.mark=a.spotted=0;
+  a.holdFire=life===5?1.12:.72;
+  deliverySound('ghost',a.x,a.z)
+}
+function botDash(a,b){
+  // Choose a clear lane and check for a drop before committing to a dash.
+  const side=a.hand*(a.role===1?.42:.27);
+  const angle=Math.atan2(b.x-a.x,b.z-a.z);
+  const reach=a.role===1?5.8:3.3;
+  for(const offset of [side,-side,0]){
+    const x=Math.sin(angle+offset),z=Math.cos(angle+offset);
+    const tx=a.x+x*reach,tz=a.z+z*reach;
+    if(Math.abs(groundHeight(tx,tz,a.y+.25)-a.y)>.32||
+       !link(a.x,a.y+.65,a.z,tx,a.y+.65,tz,.36))continue;
+    startDash(a,a.role,x,z);
+    if(a.role===1&&a.encore>0)botGhost(a,2.6);
+    deliverySound('dash',a.x,a.z);a.navTime=0;return
+  }
+}
+function botSkills(a,b,m,dt){
+  const d=hyp(a.x-b.x,a.y-b.y,a.z-b.z);
+  a.engaged+=dt;
+  // Cooldowns tick through stuns and throws, but casts require a sightline.
+  if(a.action<=0&&a.dashTime<=0&&mixSight(a,b)){
+    const angle=Math.atan2(b.x-a.x,b.z-a.z);
+    const power=a.botUltimate>=100&&!a.encore&&(a.role!==0||d<9);
+    if(power){
+      a.botUltimate=0;a.encore=acts[a.role].duration;
+      a.safe=Math.max(a.safe,.37);a.charge=100;a.dashCD=0;
+      deliverySound('streak',a.x,a.z,.7);
+      if(a.role===0){botDrop(a,m);a.charge=100;return true}
+      if(a.role===1)botGhost(a,2.6)
+    }
+    if(a.role===2||a.role===3){
+      if(power||!a.encore&&!a.dashCD&&d<=(a.role===2?18:20)){
+        a.dashCD=acts[a.role].cd;
+        if(a.role===2){
+          a.barrier=makeBarrier(a,Math.sin(angle),Math.cos(angle),power);
+          deliverySound('barricade',a.x,a.z)
+        }else{
+          a.radioBox=makeRadio(a,Math.PI-angle,power);
+          deliverySound('wireless',a.x,a.z)
+        }
+        a.action=.38
+      }
+      if(a.role===3&&a.charge>=100&&(power||!a.encore&&m.actors.some(v=>
+          !v.dead&&(m.ffa?v===a:v.team===a.team)&&v.hp<v.max-15&&hyp(a.x-v.x,a.z-v.z,a.y-v.y)<4.5))){
+        a.garden=makeGarden(a,power);a.charge=0;
+        deliverySound('heal',a.x,a.z)
+      }
+    }else if(a.role===1&&!a.encore&&a.charge>=100&&!a.cloak){
+      botGhost(a,5);a.charge=0;a.action=.23
+    }
+    if((a.role===0||a.role===2)&&a.charge>=100&&d<8.5&&a.engaged>(a.role===2?.89:.58)&&a.action<=0){
+      botDrop(a,m);return true
+    }
+    if(a.role<2&&!a.dashCD&&a.ground&&d>(a.role===1?8:7)&&d<17&&!a.vinyl&&a.action<=0){
+      botDash(a,b)
+    }
+    a.action=Math.max(a.action,.13)
+  }
+  // Hold an ambush for a clear shot instead of feeding a reflecting wall.
+  const wall=b===P?S.barrier:b.barrier;
+  if(wall&&(wall.super||a.cloak>0)&&Number.isFinite(barrierTime(wall,{
+      x:a.x,y:a.y+1.24,z:a.z,vx:b.x-a.x,vy:b.y-a.y,vz:b.z-a.z},1))){
+    a.flank=a.hand;a.wind=0;return true
+  }
+  a.flank=0;
+  if(a.holdFire>0||a.cloak>0&&d>11&&a.cloak>2.7){a.wind=0;return true}
+  return false
+}
 // Per-room scope. S and P select the current rules context while stepping a
 // player. World ticks use a neutral observer. No scene graph or browser clock.
 const noop=()=>{},FM={fx:noop},booth={tick:noop,say:noop,knockout:noop,swing:()=>false,
   against:noop,steal:noop,miss:noop,horn:noop,result:noop,pickup:noop};
 const sparks=noop,soundLoc=noop,announce=noop,ease=(k,dt)=>1-Math.exp(-k*dt);
 const observer={dead:true,x:0,y:0,z:0,yaw:0,vinylThrow:0};
-const airlink={live:true,guest:()=>false,shield,
+const airlink={live:true,guest:()=>false,
   station(i,triple,high){report('station',i,+triple,+high)},
   release:()=>P.ack,thrown(q){report('throw',q.owner.id,q.seq||0)},
   collected(a,caught){
@@ -2139,6 +2515,7 @@ setVenueData(variant===1&&!venueIndex(venue)?1:venue,S.solids);
 deliveryNav=createRewindNav();deliverySpots=deliveryStudios.map(studioLanes);
 const m=S.war=deliveryState(false,!S.venue,variant===1);
 m.opening=false;m.dedicated=true;
+if(variant===2)initKnockout(m);
 const players=m.actors,history=[],events=[];
 let tick=0,serial=0,viewTime=null;
 P=observer;
@@ -2148,7 +2525,7 @@ for(let id=0;id<8;id++){
   resetCourier(a);players.push(a);m.bots.push(a);respawnCourier(a,m,true)
 }
 if(m.crossfade)pressMaster(m);
-else for(const [x,z] of [[-20.5,-8],[20.5,-8],[-.5,-9.5],[-.8,9],[.4,23]]){
+else if(!m.ffa)for(const [x,z] of [[-20.5,-8],[20.5,-8],[-.5,-9.5],[-.8,9],[.4,23]]){
   const p=deliveryNav.nearest(x,.14,z);scatterVinyl(m,p.x,p.y,p.z,1)
 }
 // Only the final second of the actual scoring throw is needed. Centimetres
@@ -2175,23 +2552,34 @@ function restore(a){
 function spawn(a,initial,solo=false){
   const p=solo?deliveryNav.nearest(-.5,0,-4):vinylSpawn(m,a,initial);
   select(a);
-  resetHero(p.x,p.z,solo?0:Math.atan2(-p.x,0));
-  Object.assign(a,{safe:initial?.9:1.92,hitPause:0,fall:0,respawn:0,vinyl:0,vinylThrow:0,
+  resetHero(p.x,p.z,m.ffa?p.yaw:solo?0:Math.atan2(-p.x,0));
+  Object.assign(a,{born:S.age,safe:m.ffa?2:initial?.9:1.92,hitPause:0,fall:0,respawn:0,vinyl:0,vinylThrow:0,
     toss:null,mark:0,hit:0,fire:0,wind:0,aimAt:null,speed:0,reveal:0,credit:6,
     lastInput:tick,inbox:[],tunedUntil:0,taggers:{},snap:(a.snap||0)+1});
   restore(a)
 }
-function occupy(id,name,resume=false,solo=false){
-  solo=solo&&!S.venue;
+function occupy(id,name,resume=false,solo=false,newPlayer=false){
+  solo=solo&&!S.venue&&!m.ffa;
   const a=players[id];
   a.peer=true;a.name=name;a.inbox=[];a.ack=a.received=0;a.credit=4;a.lastInput=tick;
   if(!resume){
+    // A new occupant cannot earn an assist for damage from the last one.
+    for(const v of players)delete v.taggers?.[id];
+    if(m.relay?.from===a||m.relay?.to===a)m.relay=null;
+    // A new challenger starts in cover, not mid-fight with a bot's points.
+    // A returning player keeps their actual seat, even during a KO timer.
+    if(m.ffa&&tick>0&&newPlayer){
+      Object.assign(a,{kills:0,deaths:0,banked:0,best:0,progress:0,choices:[],ultimate:0,blocks:0,attacker:''});
+      S.effects=S.effects.filter(f=>f.owner!==a);
+      spawn(a,false);
+      return
+    }
     // Take over the live slot without resetting health, loot or the KO timer.
-    const state={x:a.x,y:a.y,z:a.z,yaw:Math.PI-a.yaw,vinyl:a.vinyl,hp:a.hp,dead:a.dead,
-      respawn:a.respawn,fall:a.fall,ground:a.ground,vy:a.vy};
+    const state={x:a.x,y:a.y,z:a.z,born:a.born,yaw:Math.PI-a.yaw,vinyl:a.vinyl,hp:a.hp,dead:a.dead,
+      respawn:a.respawn,fall:a.fall,ground:a.ground,vy:a.vy,safe:m.ffa?a.safe:0};
     spawn(a,true,solo);
     if(tick>0){
-      Object.assign(a,state,{safe:0});
+      Object.assign(a,state);
       a.hp=Math.min(a.hp,a.max)
     }
     if(solo){m.opening=true;m.starter=m.loot[2];m.replyLane=deliveryNav.nearest(1,0,-11.5)}
@@ -2201,11 +2589,14 @@ function occupy(id,name,resume=false,solo=false){
 function vacate(id){
   const a=players[id];
   if(!a.peer)return;
+  a.botStart={kos:a.kills,downs:a.deaths,records:a.banked,catches:a.catches};
+  a.assists=0;
+  for(const v of players)delete v.taggers?.[id];
   if(m.relay?.from===a||m.relay?.to===a)m.relay=null;
-  const keep={x:a.x,y:a.y,z:a.z,hp:a.hp,vinyl:a.vinyl,dead:a.dead,fall:a.fall,respawn:a.respawn,
+  const keep={x:a.x,y:a.y,z:a.z,born:a.born,safe:m.ffa?a.safe:0,hp:a.hp,vinyl:a.vinyl,dead:a.dead,fall:a.fall,respawn:a.respawn,
     ground:a.ground,yaw:Math.PI-a.yaw,toss:a.toss,vinylThrow:a.vinylThrow};
   respawnCourier(a,m,true);
-  Object.assign(a,keep,{peer:false,name:botNames[id],safe:0,cloak:0,vinylAim:false,inbox:[],
+  Object.assign(a,keep,{peer:false,name:botNames[id],cloak:0,vinylAim:false,inbox:[],
     barrier:null,radioBox:null,garden:null});
   a.hp=Math.min(a.hp,a.max);m.opening=false
 }
@@ -2216,7 +2607,7 @@ function report(kind,...values){
 // Only direct fire uses past target poses. World collisions, shields, damage,
 // victim lives and scoring always commit against the current match.
 function warTargets(){
-  const enemies=players.filter(v=>v.team!==P.team);
+  const enemies=players.filter(v=>m.ffa?v!==P&&!(v.safe>0):v.team!==P.team);
   if(viewTime===null||!history.length)return enemies;
   const hi=history.findIndex(f=>f.time>=viewTime);
   if(hi<0)return enemies;
@@ -2228,51 +2619,43 @@ function warTargets(){
     return {...v,real:v,x:lerp(a[0],b[0],k),y:lerp(a[1],b[1],k),z:lerp(a[2],b[2],k)}
   })
 }
-function shield(o,dt){
-  for(const v of players){
-    if(!v.peer||v.dead||v.team===o.owner.team||!v.barrier)continue;
-    const old=P,hero=S.hero,choices=S.choices,ult=S.ultimate,barrier=S.barrier;
-    P=v;S.hero=v.role;S.choices=v.choices;S.ultimate=v.ultimate;S.barrier=v.barrier;
-    const hit=interceptPulse(o,dt);
-    v.barrier=S.barrier;v.ultimate=S.ultimate;
-    P=old;S.hero=hero;S.choices=choices;S.ultimate=ult;S.barrier=barrier;
-    if(hit){v.blocks++;return true}
-  }
-  return false
-}
 function damageRival(target,amount,crit,dx,dz,x,y,z,source){
   const v=target.real||target;
+  if(m.ffa&&source==='WIRELESS'&&P.safe>0&&S.age-P.born<2)P.safe=0;
   if(!source||source==='BIG RIG'){
     const pos=cam.position;
-    if(shield({owner:P,...pos,vx:x-pos.x,vy:y-pos.y,vz:z-pos.z},1))return;
     traceBeat(P,v,pos.x,pos.y,pos.z,x,y,z)
   }
-  wardHit(v,P,amount,crit,source)
+  wardHit(v,P,amount,crit,null,source)
 }
-function wardHit(v,a,amount,crit=false,source=''){
-  if(v.dead||v.safe>0||m.closed||m.buzzer||v.team===a.team)return;
+function wardHit(v,a,amount,crit=false,origin=null,source=''){
+  if(v.dead||v.safe>0||m.closed||m.buzzer||(m.ffa?v===a:v.team===a.team))return;
   const n=Math.min(v.hp,Math.max(1,Math.round(amount)));
+  if(!a.peer)botHit(a,v,n,source);
   v.attacker=a.name;v.hp-=n;v.hit=1;v.mark=1.64;v.reveal=2;v.healTimer=3.26;
+  if(!m.ffa)(v.taggers??={})[a.id]=S.age;
   if(a.peer){
-    (v.taggers??={})[a.id]=S.age;
     if(!source||source==='BIG RIG')v.tunedUntil=S.age+2.6;
     if(!source)a.charge=Math.min(100,a.charge+(crit?8:4)*(a.role===1?.55:1));
     if(a===P)gain(n*(source==='WIRELESS'||source==='RETURNED'?.031:.114));
+    else if(!a.encore&&!a.dead)a.ultimate=Math.min(100,a.ultimate+n*.031);
     report('hit',a.id,v.id,n,+crit)
   }
   if(v.hp>0)return;
   v.dead=true;v.fall=0;v.wind=v.fire=v.vx=v.vz=0;
-  report('ko',a.id,v.id);
+  if(m.ffa)report('ko',a.id,v.id,1+v.best);else report('ko',a.id,v.id);
   v.deaths++;a.kills++;v.respawn=v.peer?deliveryLife:3.6;
-  v.barrier=v.garden=v.radioBox=null;v.cloak=v.encore=0;
+  v.barrier=v.garden=v.radioBox=null;v.cloak=v.encore=v.dashTime=v.bass=0;
+  if(v===P)S.barrier=S.garden=S.radioBox=null;
   if(a.peer){
     if(a===P){m.progress++;onDrop()}
     else {a.progress++;if(!a.encore)a.ultimate=Math.min(100,a.ultimate+7)}
   }
-  for(const b of players)if(b.peer&&b!==a&&S.age-v.taggers?.[b.id]<5.4){
-    b.assists++;b.progress+=.6
+  if(!m.ffa)for(const b of players)if(b!==a&&S.age-v.taggers?.[b.id]<5.4){
+    b.assists++;if(b.peer)b.progress+=.6
   }
-  v.taggers={};deliveryKO(m,v,a)
+  v.taggers={};
+  if(m.ffa)knockoutKO(m,v,a);else deliveryKO(m,v,a)
 }
 
 // Each unit of movement costs one 120 Hz sample. A small credit window
@@ -2308,12 +2691,9 @@ function human(a){
   for(let i=0;i<n&&!a.dead&&!m.closed;i++){
     const [ack,bits,yaw,pitch,time]=a.inbox.shift()||[a.ack,0,a.yaw,a.pitch,S.age];
     a.ack=ack;a.credit--;
-    if(a.hitPause>0){
-      a.hitPause=Math.max(0,a.hitPause-tickRate);a.vx*=.97;a.vz*=.97;
-      a.jamTimer=Math.max(a.jamTimer,a.hitPause)
-    }
     readControls(a.hitPause>0?0:bits,yaw,pitch);
     kitStep(tickRate);
+    if(a.dead||m.closed)break;
     viewTime=time;heroStep(tickRate);viewTime=null;
     if(a.auto&&a.delay<=0)reloadDeck();
     wristStep(m,a,tickRate);
@@ -2332,7 +2712,7 @@ function step(){
       for(const k of ['hit','mark','reveal','spotted'])a[k]=Math.max(0,(a[k]||0)-(k==='hit'?4:1)/60);
       human(a)
     }
-    for(const a of players)if(a.peer&&a.garden&&!a.dead){
+    if(!m.ffa)for(const a of players)if(a.peer&&a.garden&&!a.dead){
       const g=a.garden;
       for(const b of players)if(b!==a&&!b.dead&&b.team===a.team&&Math.abs(b.y-g.y)<2.35&&
         hyp(b.x-g.x,b.z-g.z)<g.radius&&link(g.x,g.y+.54,g.z,b.x,b.y+1,b.z))
@@ -2351,7 +2731,7 @@ function snapshot(){
     a:players.map(v=>[v.x,v.y,v.z,v.peer?Math.PI-v.yaw:v.yaw,v.pitch,v.h,v.hp,v.max,v.vinyl,
       v.kills,v.deaths,v.banked,v.best,v.catches,+v.dead,v.respawn,v.fall,v.fire,v.hit,v.wind,v.speed,
       v.vinylThrow,+v.ground,v.reveal,v.mark,v.cloak,v.safe,v.snap,v.aimAt?v.aimAt.slot+1:0,
-      v.hitPause,v.koSide,v.vx,v.vy,v.vz,+v.vinylAim,v.blocks].map(round)),
+      v.hitPause,v.koSide,v.vx,v.vy,v.vz,+v.vinylAim,v.blocks,v.encore,v.dashTime,v.bass].map(round)),
     kit:players.map(packGear),events,starter:m.loot.indexOf(m.starter),
     carry:m.crossfade?round(m.carried):undefined,g:m.goals.map(g=>[g.id,round(g.remaining)]),used:m.used,turn:m.turn,leg:m.leg,westFirst:m.westFirst,
     loot:m.loot.map(r=>[r.x,r.y,r.z,r.count,r.age].map(round)),
@@ -2360,7 +2740,7 @@ function snapshot(){
     fx:S.effects.map(e=>[e.owner.id,e.x,e.y,e.z,e.vx,e.vy,e.vz,e.life,e.damage,e.target.id].map(round)),
     beams:m.beams.map(b=>[b.x,b.y,b.z,b.tx,b.ty,b.tz,b.team,b.life].map(round)),
     boxes:S.crates.map(v=>+v.on),extra:!!m.extra,ot:m.overtime,horn:!!m.buzzer,end:!!m.closed,
-    win:m.winner||0,line:m.verdict,cut:round(m.cut),flash:round(m.flashTime),team:m.flashTeam||0}
+    champ:m.ffa?(m.champion?.id??-1):undefined,win:m.winner||0,line:m.verdict,cut:round(m.cut),flash:round(m.flashTime),team:m.flashTeam||0}
 }
 function personal(id){
   const a=players[id];

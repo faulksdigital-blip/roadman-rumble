@@ -2,9 +2,10 @@
 const createMatch=require('./delivery-engine');
 let currentBuild;
 const {WebSocketServer,WebSocket}=require('ws');
-const {randomBytes,createHash}=require('crypto');
+const {randomBytes,randomInt,createHash}=require('crypto');
 const fs=require('fs'),path=require('path');
 
+const LIVE_LEVEL=2,RANDOM_VENUE=3;
 function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=null){
   const wss=new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:{
     serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:1024,
@@ -32,10 +33,11 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     clearTimeout(r.pump);r.game=null;r.reserved.fill(null)
   }
   function dropRoom(r){
-    cancelStart(r);stopRound(r);rooms.delete(r.code)
+    dismissPicks(r);cancelStart(r);stopRound(r);rooms.delete(r.code)
   }
   function publish(r){
     const frame=r.game.snapshot();
+    if(frame.end)frame.board=r.game.m.finalBoard;
     // Final frames are always sent on the ordered socket. Attach the
     // winning path once. The rest of the countdown carries only the clock.
     if(r.game.m.replay){frame.replay=r.game.m.replay;r.game.m.replay=null}
@@ -54,7 +56,8 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     // SDK and signed-in career must credit the same human-only intervals.
     const a=r.game.players[ws.seat];
     const stats=ws.stats=prior||{id:ws.player?.id,kos:0,downs:0,records:0,catches:0};
-    a.best=stats.best||0;a.assists=stats.assists||0;
+    if(r.variant!==2)a.best=stats.best||0;
+    a.assists=stats.assists||0;
     ws.base={kos:a.kills,downs:a.deaths,records:a.banked,catches:a.catches};
     return [a.kills-stats.kos,a.deaths-stats.downs,a.banked-stats.records,a.catches-stats.catches]
   }
@@ -71,13 +74,37 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     return stats
   }
   function record(r){
-    if(!accounts||r.jam)return;
+    // Freeze the eight occupants at the horn, before a disconnect during the
+    // final replay can give someone else's result to a substitute. Share only
+    // public names and match counts. Never forward account or session data.
+    r.game.m.finalBoard=r.game.players.map((a,i)=>{
+      const s=r.seats[i];
+      // Knockout ranks by the live points on a seat, including when a
+      // reconnecting player reclaims it. A new challenger starts on zero.
+      const start=r.variant===2?null:s?.base||a.botStart;
+      const count=(value,key)=>start?value-start[key]+(s?.stats?.[key]||0):value;
+      return {name:a.name,peer:!!a.peer,kills:count(a.kills,'kos'),deaths:count(a.deaths,'downs'),
+        banked:count(a.banked,'records'),catches:count(a.catches,'catches'),assists:a.assists}
+    });
+    if(!accounts||r.jam||r.variant===2)return;
     const results=r.seats.filter(Boolean).map(ws=>collect(ws,r)).filter(stats=>stats?.id!=null);
     try{accounts.finish(results,!r.inviteOnly&&!r.variant)}
     catch(error){console.error('Career write failed',error.code)}
   }
+  function rules(r){
+    return {level:LIVE_LEVEL,venue:r.waiting?r.selection:r.venue,variant:r.variant}
+  }
+  function drawVenue(r){
+    // Resolve Random once, after the countdown. Keep the lobby choice for
+    // rematches and the actual venue for late arrivals and reconnects.
+    if(r.selection===RANDOM_VENUE){
+      const choices=(r.variant===1?[1,2]:[0,1,2]).filter(v=>v!==r.venue);
+      r.venue=choices[randomInt(choices.length)]
+    }else r.venue=r.selection;
+  }
   function startGame(r){
-    r.game=makeGame(r.level,r.venue,r.variant);
+    if(r.party)drawVenue(r);
+    r.game=makeGame(LIVE_LEVEL,r.venue,r.variant);
     r.hz=60;r.cost=0;
     let next=performance.now()+STEP,start=next-STEP,count=0,total=0,frames=0;
     function run(){
@@ -100,7 +127,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
           r.hz=Math.round(1000*count/(now-start));r.cost=total/count;
           start=now;count=total=0
         }
-        if(r.game.m.closed&&!r.done){r.done=true;record(r)}
+        if(r.game.m.closed&&!r.done){r.done=true;dismissPicks(r);record(r)}
         const end=r.done&&r.game.m.cut<=0;
         if(frames>=3||end){publish(r);frames%=3}
         if(end){
@@ -123,12 +150,62 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function startSeat(s,r,type,solo=false,resume=false,prior=null){
     s.token=randomBytes(24).toString('hex');
-    r.game.occupy(s.seat,s.label,resume,solo);
+    r.game.occupy(s.seat,s.label,resume,solo,!prior);
     const offsets=track(s,r,prior);
-    send(s,{t:type,offsets,code:r.code,host:r.host,id:s.seat,level:r.level,venue:r.venue,variant:r.variant,party:r.party,token:s.token})
+    send(s,{t:type,offsets,code:r.code,host:r.host,id:s.seat,...rules(r),party:r.party,token:s.token})
   }
   function available(r,i){return !r.seats[i]&&!(r.reserved[i]?.until>Date.now())}
-  function vacancy(r){return r.seats.some((_,i)=>available(r,i))}
+  // Reserve capacity on a crew, never a specific role, until Lock in.
+  // Selecting players get no match frames or career credit. A bot keeps
+  // playing that seat through a mid-round selection or cancellation.
+  function vacancy(r){
+    return r.seats.filter((_,i)=>available(r,i)).length>r.picks.size
+  }
+  function spaces(r,team){
+    let n=0;
+    for(let i=team;i<team+4;i++)if(available(r,i))n++;
+    for(const ws of r.picks)if(ws.side===team)n--;
+    return n
+  }
+  function pickInfo(ws,conflict=false){
+    const r=ws.picking;
+    send(ws,{t:'choices',...rules(r),side:ws.side,live:!!r.game,conflict,
+      names:r.seats.map((s,i)=>s?s.label:available(r,i)?null:'Reconnecting')})
+  }
+  function dismissPicks(r){
+    for(const ws of r.picks){
+      ws.picking=null;reject(ws,'Round finished. Find another match.')
+    }
+    r.picks.clear()
+  }
+  function empty(r){
+    return !r.picks.size&&!r.seats.some(Boolean)&&!r.reserved.some(v=>v?.reclaimUntil>Date.now())
+  }
+  function cancelPick(ws){
+    const r=ws.picking;if(!r)return;
+    r.picks.delete(ws);ws.picking=null;
+    if(empty(r))dropRoom(r)
+  }
+  function lockIn(ws,id){
+    const r=ws.picking;
+    if(!Number.isInteger(id)||id<0||id>7||(ws.side!==-1&&(id&4)!==ws.side)||!available(r,id)){
+      pickInfo(ws,true);return
+    }
+    if(r.done||r.waiting)return reject(ws,'Match unavailable.');
+    r.picks.delete(ws);ws.picking=null;
+    takePlace(ws,r,id,ws.pickName)
+  }
+  function quickMatch(jam,build,variant,venue){
+    // Prefer human opponents over opening another match full of bots.
+    let best=null,population=-1;
+    for(const r of rooms.values()){
+      if(r.jam!==jam||r.build!==build||r.inviteOnly||r.done||r.variant!==variant)continue;
+      if(venue!==RANDOM_VENUE&&r.venue!==venue)continue;
+      const humans=r.seats.filter(Boolean).length+r.picks.size;
+      if(humans>population&&vacancy(r)){best=r;population=humans}
+    }
+    return best
+  }
   function resume(ws,o){
     const r=rooms.get(o.code);
     if(!r?.game||r.jam!==ws.jam||r.build!==o.build||typeof o.token!=='string'||!o.token)return reject(ws,'Match no longer available.');
@@ -146,6 +223,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     startSeat(ws,r,'seat',false,!!old,seat.stats);roster(r)
   }
   function roster(r){
+    for(const ws of r.picks)pickInfo(ws);
     broadcast(r,{t:'roster',host:r.host,code:r.code,names:r.seats.map(s=>s?s.label:null)})
   }
   server.on('upgrade',(req,socket,head)=>{
@@ -160,10 +238,9 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req))
   });
   function seat(r,role){
-    const pop=i=>r.seats.slice(i,i+4).filter(Boolean).length;
-    const first=pop(0)<=pop(4)?0:4;
+    const left=spaces(r,0),right=spaces(r,4),first=left>=right?0:4;
     if(available(r,first+role))return first+role;
-    if(pop(0)===pop(4)&&available(r,4-first+role))return 4-first+role;
+    if(left===right&&available(r,4-first+role))return 4-first+role;
     const best=r.seats.findIndex((_,i)=>available(r,i)&&(i&4)===first);
     return best>=0?best:r.seats.findIndex((_,i)=>available(r,i))
   }
@@ -185,12 +262,12 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function waiting(r){
     const info={t:'waiting',code:r.code,host:r.host,names:r.seats.map(s=>s?.label||null),
-      ready:r.seats.map(s=>!!s?.ready),count:r.count,level:r.level,venue:r.venue,variant:r.variant};
+      ready:r.seats.map(s=>!!s?.ready),count:r.count,...rules(r)};
     for(const ws of r.seats)if(ws)send(ws,{...info,id:ws.seat})
   }
   function backToLobby(r){
     r.done=false;r.waiting=true;
-    r.venue=r.variant?(r.venue===1?2:1):(r.venue+1)%3;
+    if(r.selection!==RANDOM_VENUE)r.selection=r.variant===1?(r.venue===1?2:1):(r.venue+1)%3;
     for(const s of r.seats)if(s)s.ready=false;
     waiting(r)
   }
@@ -214,17 +291,12 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   function lobbyAction(ws,r,msg){
     switch(msg.t){
       case 'pitch':{
-        if(ws.seat!==r.host||![0,1].includes(msg.variant)||![0,1,2].includes(msg.venue))return;
-        if(msg.variant&&!msg.venue||r.venue===msg.venue&&r.variant===msg.variant)return;
-        cancelStart(r);r.variant=msg.variant;r.venue=msg.venue;
+        if(ws.seat!==r.host||![0,1,2].includes(msg.variant)||![0,1,2,RANDOM_VENUE].includes(msg.venue))return;
+        if(msg.variant===1&&!msg.venue||r.selection===msg.venue&&r.variant===msg.variant)return;
+        cancelStart(r);r.variant=msg.variant;r.selection=msg.venue;
         for(const s of r.seats)if(s)s.ready=false;
         break
       }
-      case 'level':
-        if(ws.seat!==r.host||![0,1,2].includes(msg.level)||msg.level===r.level)return;
-        cancelStart(r);r.level=msg.level;
-        for(const s of r.seats)if(s)s.ready=false;
-        break;
       case 'pick':{
         const i=msg.id;
         if(!Number.isInteger(i)||i<0||i>7||r.seats[i]){waiting(r);return}
@@ -246,33 +318,34 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     waiting(r)
   }
   function enter(ws,msg){
-    const pre=msg.t==='party',role=Number.isInteger(msg.role)&&msg.role>=0&&msg.role<4?msg.role:0;
+    const pre=msg.t==='party',find=msg.t==='find',role=Number.isInteger(msg.role)&&msg.role>=0&&msg.role<4?msg.role:0;
     const code=typeof msg.code==='string'&&/^[0-9A-F]{8}$/.test(msg.code)?msg.code:'';
     const build=typeof msg.build==='string'?msg.build.slice(0,18):'';
     if(currentBuild&&build!==currentBuild)return reject(ws,'Refresh for the latest multiplayer build.');
-    if(ws.jam&&(pre||msg.code||msg.variant))return reject(ws,'Quick play only.');
+    if(ws.jam&&(find||pre||msg.code||msg.variant))return reject(ws,'Quick play only.');
     if(msg.code&&!code)return reject(ws,'Check the eight-character code.');
-    if(ws.player&&Array.from(rooms.values()).some(room=>room.seats.some(other=>other?.player?.id===ws.player.id)||
+    if(ws.player&&Array.from(rooms.values()).some(room=>[...room.picks].some(s=>s.player?.id===ws.player.id)||room.seats.some(other=>other?.player?.id===ws.player.id)||
       room.reserved.some(seat=>seat?.until>Date.now()&&seat.player?.id===ws.player.id)))
       return reject(ws,'Already playing. Close the other match first.');
-    const level=[0,1,2].includes(msg.level)?msg.level:1;
-    const variant=+(msg.variant===1),venue=[1,2].includes(msg.venue)?msg.venue:variant;
-    let r=code?rooms.get(code):pre?null:Array.from(rooms.values()).find(m=>m.jam===ws.jam&&!m.inviteOnly&&!m.done&&m.level===level&&m.variant===variant&&m.venue===venue&&m.build===build&&vacancy(m));
+    const variant=[1,2].includes(msg.variant)?msg.variant:0;
+    const venue=[1,2,RANDOM_VENUE].includes(msg.venue)?msg.venue:+(variant===1);
+    let r=code?rooms.get(code):pre?null:quickMatch(ws.jam,build,variant,venue);
     if(pre&&code&&!r)return reject(ws,'Lobby closed or code not found.');
     if(r){
       if(r.jam!==ws.jam)return reject(ws,'Match unavailable.');
       if(r.done)return reject(ws,'Round ending. Try again shortly.');
       if(r.build!==build)return reject(ws,'Refresh to match the current version.');
       if(!vacancy(r))return reject(ws,'All eight places are taken.');
-      if(pre&&!r.waiting){send(ws,{t:'running',code:r.code});ws.close();return}
+      if(pre&&!r.waiting){send(ws,{t:'running',code:r.code,...rules(r)});ws.close();return}
       if(!pre&&r.waiting)return reject(ws,'Join the lobby first.');
       if(r.waiting)cancelStart(r)
     }else{
       if(rooms.size>=16)return reject(ws,'All match rooms are busy. Try again shortly.');
       let id=code||randomBytes(4).toString('hex').toUpperCase();
       while(rooms.has(id))id=randomBytes(4).toString('hex').toUpperCase();
-      r={code:id,jam:ws.jam,inviteOnly:pre||!!code,party:pre,waiting:pre,count:0,level,venue,variant,
-        reserved:Array(8).fill(null),seats:Array(8).fill(null),host:role,build};
+      r={code:id,jam:ws.jam,inviteOnly:pre||!!code,party:pre,waiting:pre,count:0,selection:venue,variant,
+        reserved:Array(8).fill(null),seats:Array(8).fill(null),picks:new Set(),host:-1,build};
+      if(!pre)drawVenue(r);
       rooms.set(id,r)
     }
     // A fresh authenticated join supersedes this player's soft holds.
@@ -280,14 +353,22 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     if(ws.player)for(const room of rooms.values()){
       for(let i=0;i<8;i++)if(room.reserved[i]?.player?.id===ws.player.id)room.reserved[i]=null
     }
-    ws.seat=seat(r,role);r.reserved[ws.seat]=null;ws.match=r;ws.ready=false;
+    if(find){
+      ws.side=r.variant===2?-1:spaces(r,0)>=spaces(r,4)?0:4;
+      ws.picking=r;ws.pickName=msg.name;ws.pickUntil=Date.now()+90000;
+      r.picks.add(ws);pickInfo(ws);return
+    }
+    takePlace(ws,r,seat(r,role),msg.name)
+  }
+  function takePlace(ws,r,id,name){
+    ws.seat=id;r.reserved[ws.seat]=null;ws.match=r;ws.ready=false;
     if(r.host<0)r.host=ws.seat;
-    ws.label=label(ws,msg.name);
+    ws.label=label(ws,name);
     r.seats[ws.seat]=ws;
-    if(pre){waiting(r);return}
+    if(r.waiting){waiting(r);return}
     const fresh=!r.game;
     if(fresh)startGame(r);
-    startSeat(ws,r,'seat',fresh);
+    startSeat(ws,r,'seat',fresh&&ws.seat<4);
     roster(r)
   }
   wss.on('connection',(ws,req)=>{
@@ -304,7 +385,16 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       let o;try{o=JSON.parse(buf)}catch{return}
       if(!o||typeof o!=='object')return;
       const r=ws.match;
-      if(!r){if(o.t==='resume')return resume(ws,o);if((o.t==='join'||o.t==='party')&&buf.length<600)enter(ws,o);return}
+      if(ws.picking){
+        if(o.t==='leave'){cancelPick(ws);ws.close();return}
+        if(o.t==='lock'&&ws.count<=25)lockIn(ws,o.id);
+        return
+      }
+      if(!r){
+        if(o.t==='resume')return resume(ws,o);
+        if((o.t==='join'||o.t==='party'||o.t==='find')&&buf.length<600)enter(ws,o);
+        return
+      }
       if(o.t==='leave'){depart(true);ws.close();return}
       if(o.t==='ping'&&Number.isFinite(o.at)){send(ws,{t:'pong',at:o.at});return}
       if(r.waiting){if(ws.count<=25&&buf.length<600)lobbyAction(ws,r,o);return}
@@ -312,6 +402,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     });
     ws.on('close',()=>depart(false));
     function depart(explicit){
+      if(ws.picking)return cancelPick(ws);
       const r=ws.match;if(!r)return;
       ws.match=null;r.seats[ws.seat]=null;
       if(r.waiting)cancelStart(r);
@@ -326,7 +417,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
         }
         r.game.vacate(ws.seat)
       }
-      if(!r.seats.some(Boolean)&&!r.reserved.some(v=>v?.reclaimUntil>Date.now())){dropRoom(r);return}
+      if(empty(r)){dropRoom(r);return}
       if(ws.seat===r.host)r.host=r.seats.findIndex(Boolean);
       if(r.waiting)waiting(r);else roster(r)
     }
@@ -335,9 +426,15 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   // missed replies detect a lost connection before the client falls back.
   const timer=setInterval(()=>{
     const now=Date.now();
-    for(const r of rooms.values())if(!r.seats.some(Boolean)&&!r.reserved.some(v=>v?.reclaimUntil>now))dropRoom(r);
+    for(const r of rooms.values()){
+      if(empty(r))dropRoom(r);
+      else if(r.picks.size&&r.reserved.some(Boolean)){
+        for(const ws of r.picks)pickInfo(ws)
+      }
+    }
     for(const s of wss.clients){
-      if(now-s.lastSeen>4500||(!s.match&&now-s.started>12000)){s.terminate();continue}
+      if(s.picking&&now>s.pickUntil){cancelPick(s);reject(s,'Pick timed out. Find another match.');continue}
+      if(now-s.lastSeen>4500||(!s.picking&&!s.match&&now-s.started>12000)){s.terminate();continue}
       if(s.readyState===WebSocket.OPEN){s.pingAt=now;s.ping()}
     }
   },2000);
