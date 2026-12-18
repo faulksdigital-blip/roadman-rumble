@@ -19735,7 +19735,7 @@ const party=(()=>{
   }
   function release(){
     clearTimeout(timeout);
-    if(ws){ws.onclose=ws.onmessage=ws.onopen=null;ws.close()}
+    if(ws){tell({t:'leave'});ws.onclose=ws.onmessage=ws.onopen=null;ws.close()}
     ws=null;state=null;again.textContent='Run it back';
     if(restoreLevel!==null){prefs.level=restoreLevel;restoreLevel=null}
   }
@@ -19824,6 +19824,7 @@ const party=(()=>{
       role:S.hero,level:prefs.level,code})
   }
   function init(){
+    addEventListener('pagehide',()=>tell({t:'leave'}));
     for(let i=0;i<8;i++){
       const hero=acts[i%4],button=document.createElement('button');
       button.dataset.act=hero.art;button.dataset.slot=i;
@@ -19917,6 +19918,7 @@ const airlink=(()=>{
       history.replaceState(null,'',url.href)
     };
     party.init();
+    addEventListener('pagehide',()=>send({t:'leave'}));
     $('#copyRoom').onclick=async e=>{
       const b=e.currentTarget,url=new URL(location.href);
       url.search='';url.hash='';url.searchParams.set('room',code);
@@ -19951,6 +19953,7 @@ const airlink=(()=>{
   }
   function stop(){
     const ws=socket;
+    if(ws?.readyState===1)ws.send(JSON.stringify({t:'leave'}));
     socket=null;active=started=privateMatch=false;id=leader=-1;names=[];code='';commands=[];P.peer=false;
     if(ws){ws.onclose=ws.onmessage=ws.onopen=null;ws.close()}
     $('#onlineNote').hidden=$('#copyRoom').hidden=true;

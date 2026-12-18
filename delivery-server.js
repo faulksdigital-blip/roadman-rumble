@@ -125,18 +125,19 @@ function roomsForDelivery(server,endpoint,classic){
     roster(r)
   }
   wss.on('connection',ws=>{
-    ws.alive=true;ws.started=Date.now();ws.window=0;ws.count=0;
+    ws.lastSeen=ws.started=Date.now();ws.window=0;ws.count=0;
     ws.on('error',()=>ws.terminate());
-    ws.on('pong',()=>{ws.alive=true});
+    ws.on('pong',()=>{ws.lastSeen=Date.now()});
     ws.on('message',(buf,binary)=>{
       if(binary||buf.length>4096&&ws.match?.host!==ws.seat)return;
-      const now=Date.now();
+      const now=Date.now();ws.lastSeen=now;
       if(now-ws.window>=1000){ws.window=now;ws.count=0}
       if(++ws.count>115)return;
       let o;try{o=JSON.parse(buf)}catch{return}
       if(!o||typeof o!=='object')return;
       const r=ws.match;
       if(!r){if((o.t==='join'||o.t==='party')&&buf.length<600)enter(ws,o);return}
+      if(o.t==='leave'){depart();ws.close();return}
       if(r.waiting){if(ws.count<=25&&buf.length<600)lobbyAction(ws,r,o);return}
       if(ws.seat===r.host){
         if(o.t==='frame'&&Array.isArray(o.a)&&o.a.length===8){
@@ -146,8 +147,11 @@ function roomsForDelivery(server,endpoint,classic){
         }
       }else if(o.t==='input'&&Array.isArray(o.pos))send(r.seats[r.host],{...o,from:ws.seat})
     });
-    ws.on('close',()=>{
+    // Release the seat before a reverse proxy finishes the closing handshake.
+    ws.on('close',depart);
+    function depart(){
       const r=ws.match;if(!r)return;
+      ws.match=null;
       r.seats[ws.seat]=null;
       if(r.waiting)cancelStart(r);
       if(!r.seats.some(Boolean)){rooms.delete(r.code);return}
@@ -167,14 +171,17 @@ function roomsForDelivery(server,endpoint,classic){
         r.host=r.seats.findIndex(Boolean)
       }
       roster(r)
-    })
-  });
-  const timer=setInterval(()=>{
-    for(const s of wss.clients){
-      if(!s.alive||!s.match&&Date.now()-s.started>12000){s.terminate();continue}
-      s.alive=false;s.ping()
     }
-  },10000);
+  });
+  // Ping at the protocol level so background tabs can still answer. Two
+  // missed replies detect a lost connection before the client falls back.
+  const timer=setInterval(()=>{
+    const now=Date.now();
+    for(const s of wss.clients){
+      if(now-s.lastSeen>4500||(!s.match&&now-s.started>12000)){s.terminate();continue}
+      if(s.readyState===WebSocket.OPEN)s.ping()
+    }
+  },2000);
   timer.unref();server.on('close',()=>clearInterval(timer));
 }
 function onlinePage(bytes){
