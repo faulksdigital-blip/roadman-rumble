@@ -1,12 +1,15 @@
 'use strict';
-// The server owns admission, seats and election. The elected browser runs a
-// single copy of Recorded Delivery, including all unoccupied seats.
+const createMatch=require('./delivery-engine');
+let currentBuild;
 const {WebSocketServer,WebSocket}=require('ws');
 const {randomBytes,createHash}=require('crypto');
 const fs=require('fs'),path=require('path');
 
-function roomsForDelivery(server,endpoint,classic){
-  const wss=new WebSocketServer({noServer:true,maxPayload:98304,perMessageDeflate:false});
+function roomsForDelivery(server,endpoint,classic,makeGame=createMatch){
+  const wss=new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:{
+    serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:1024,
+    zlibDeflateOptions:{level:1,memLevel:5}
+  }});
   const rooms=new Map();
   const send=(ws,data)=>{
     if(ws.readyState===WebSocket.OPEN)ws.send(typeof data==='string'?data:JSON.stringify(data))
@@ -15,9 +18,85 @@ function roomsForDelivery(server,endpoint,classic){
     const json=JSON.stringify(data);
     for(const ws of r.seats)if(ws&&ws!==skip){
       if(ws.bufferedAmount>1500000){ws.terminate();continue}
-      if(data.t==='frame'&&ws.bufferedAmount>140000)continue;
+
       send(ws,json)
     }
+  }
+  // The lobby captain may start the round. Only the server can advance it.
+  const STEP=1000/60;
+  function stopRound(r){
+    clearTimeout(r.pump);r.game=null;r.reserved.fill(null)
+  }
+  function dropRoom(r){
+    cancelStart(r);stopRound(r);rooms.delete(r.code)
+  }
+  function publish(r){
+    const frame=r.game.snapshot();
+    frame.hz=r.hz;frame.ms=+r.cost.toFixed(2);
+    const base=JSON.stringify(frame).slice(0,-1);
+    for(const s of r.seats)if(s&&s.readyState===WebSocket.OPEN){
+      if(s.bufferedAmount>350000){s.terminate();continue}
+      if(s.bufferedAmount>24000&&!frame.end)continue;
+      send(s,base+',"you":'+JSON.stringify(r.game.personal(s.seat))+'}')
+    }
+  }
+  function startGame(r){
+    r.game=makeGame(r.level);
+    r.hz=60;r.cost=0;
+    let next=performance.now()+STEP,start=next-STEP,count=0,total=0,frames=0;
+    function run(){
+      const now=performance.now();
+      try{
+        let steps=0;
+        while(next<=now&&steps<6){
+          r.game.step();next+=STEP;steps++
+        }
+        if(next<=now)next=now+STEP;
+        count+=steps;frames+=steps;total+=performance.now()-now;
+        if(now-start>=1000){
+          r.hz=Math.round(1000*count/(now-start));r.cost=total/count;
+          start=now;count=total=0
+        }
+        if(r.game.m.closed)r.done=true;
+        const end=r.done&&r.game.m.cut<=0;
+        if(frames>=3||end){publish(r);frames%=3}
+        if(end){
+          stopRound(r);
+          if(r.party&&r.seats.some(Boolean))backToLobby(r);
+          else{
+            dropRoom(r);
+            for(const s of r.seats)if(s){s.match=null;s.close()}
+          }
+          return
+        }
+        r.pump=setTimeout(run,Math.max(1,next-performance.now()))
+      }catch(err){
+        console.error('Delivery match stopped',err.stack);
+        dropRoom(r);
+        for(const s of r.seats)if(s){s.match=null;reject(s,'Match interrupted. Please rejoin.')}
+      }
+    }
+    r.pump=setTimeout(run,STEP)
+  }
+  function startSeat(s,r,type,solo=false,resume=false){
+    s.token=randomBytes(24).toString('hex');
+    r.game.occupy(s.seat,s.label,resume,solo);
+    send(s,{t:type,code:r.code,host:r.host,id:s.seat,level:r.level,party:r.party,token:s.token})
+  }
+  function available(r,i){return !r.seats[i]&&!(r.reserved[i]?.until>Date.now())}
+  function vacancy(r){return r.seats.some((_,i)=>available(r,i))}
+  function resume(ws,o){
+    const r=rooms.get(o.code);
+    if(!r?.game||r.build!==o.build||typeof o.token!=='string'||!o.token)return reject(ws,'Match no longer available.');
+    const i=r.seats.findIndex((s,i)=>s?.token===o.token||
+      (r.reserved[i]?.token===o.token&&r.reserved[i].until>Date.now()));
+    if(i<0)return reject(ws,'Reconnection expired.');
+    const old=r.seats[i];
+    ws.label=(old||r.reserved[i]).label;
+    if(old){old.match=null;old.terminate()}
+    r.reserved[i]=null;r.seats[i]=ws;ws.seat=i;ws.match=r;
+    if(!r.seats[r.host])r.host=i;
+    startSeat(ws,r,'seat',false,!!old);roster(r)
   }
   function roster(r){
     broadcast(r,{t:'roster',host:r.host,code:r.code,names:r.seats.map(s=>s?s.label:null)})
@@ -34,9 +113,10 @@ function roomsForDelivery(server,endpoint,classic){
   function seat(r,role){
     const pop=i=>r.seats.slice(i,i+4).filter(Boolean).length;
     const first=pop(0)<=pop(4)?0:4;
-    if(!r.seats[first+role])return first+role;
-    if(pop(0)===pop(4)&&!r.seats[4-first+role])return 4-first+role;
-    return r.seats.findIndex((s,i)=>!s&&(i&4)===first)
+    if(available(r,first+role))return first+role;
+    if(pop(0)===pop(4)&&available(r,4-first+role))return 4-first+role;
+    const best=r.seats.findIndex((_,i)=>available(r,i)&&(i&4)===first);
+    return best>=0?best:r.seats.findIndex((_,i)=>available(r,i))
   }
   function reject(ws,message){
     send(ws,{t:'error',message});
@@ -65,10 +145,11 @@ function roomsForDelivery(server,endpoint,classic){
       if(!allReady(r)){cancelStart(r);waiting(r);return}
       if(--r.count){waiting(r);return}
       cancelStart(r);r.waiting=false;
+      startGame(r);
       // Keeping the same sockets reserves all eight seats atomically.
       for(const s of r.seats)if(s){
         s.ready=false;
-        send(s,{t:'launch',code:r.code,host:r.host,id:s.seat,level:r.level})
+        startSeat(s,r,'launch',s.seat<4&&r.seats.filter(Boolean).length===1)
       }
       roster(r)
     },1000);
@@ -100,92 +181,82 @@ function roomsForDelivery(server,endpoint,classic){
     const pre=msg.t==='party',role=Number.isInteger(msg.role)&&msg.role>=0&&msg.role<4?msg.role:0;
     const code=typeof msg.code==='string'&&/^[0-9A-F]{8}$/.test(msg.code)?msg.code:'';
     const build=typeof msg.build==='string'?msg.build.slice(0,18):'';
+    if(currentBuild&&build!==currentBuild)return reject(ws,'Refresh for the latest multiplayer build.');
     if(msg.code&&!code)return reject(ws,'Check the eight-character code.');
-    let r=code?rooms.get(code):pre?null:Array.from(rooms.values()).find(m=>!m.inviteOnly&&!m.done&&m.build===build&&m.seats.includes(null));
+    let r=code?rooms.get(code):pre?null:Array.from(rooms.values()).find(m=>!m.inviteOnly&&!m.done&&m.build===build&&vacancy(m));
     if(pre&&code&&!r)return reject(ws,'Lobby closed or code not found.');
     if(r){
       if(r.done)return reject(ws,'Round ending. Try again shortly.');
       if(r.build!==build)return reject(ws,'Refresh to match the current version.');
-      if(!r.seats.includes(null))return reject(ws,'All eight places are taken.');
+      if(!vacancy(r))return reject(ws,'All eight places are taken.');
       if(pre&&!r.waiting){send(ws,{t:'running',code:r.code});ws.close();return}
       if(!pre&&r.waiting)return reject(ws,'Join the lobby first.');
       if(r.waiting)cancelStart(r)
     }else{
+      if(rooms.size>=16)return reject(ws,'All match rooms are busy. Try again shortly.');
       let id=code||randomBytes(4).toString('hex').toUpperCase();
       while(rooms.has(id))id=randomBytes(4).toString('hex').toUpperCase();
       r={code:id,inviteOnly:pre||!!code,party:pre,waiting:pre,count:0,level:[0,1,2].includes(msg.level)?msg.level:1,
-        seats:Array(8).fill(null),host:role,build};
+        reserved:Array(8).fill(null),seats:Array(8).fill(null),host:role,build};
       rooms.set(id,r)
     }
-    ws.seat=seat(r,role);ws.match=r;ws.ready=false;
+    ws.seat=seat(r,role);r.reserved[ws.seat]=null;ws.match=r;ws.ready=false;
+    if(r.host<0)r.host=ws.seat;
     ws.label=nickname(msg.name,ws.seat);
     r.seats[ws.seat]=ws;
     if(pre){waiting(r);return}
-    send(ws,{t:'seat',id:ws.seat,host:r.host,code:r.code,party:r.party});
+    const fresh=!r.game;
+    if(fresh)startGame(r);
+    startSeat(ws,r,'seat',fresh);
     roster(r)
   }
   wss.on('connection',ws=>{
     ws.lastSeen=ws.started=Date.now();ws.window=0;ws.count=0;
     ws.on('error',()=>ws.terminate());
-    ws.on('pong',()=>{ws.lastSeen=Date.now()});
+    ws.on('pong',()=>{ws.lastSeen=Date.now();ws.rtt=Math.min(500,ws.lastSeen-ws.pingAt)});
     ws.on('message',(buf,binary)=>{
-      if(binary||buf.length>4096&&ws.match?.host!==ws.seat)return;
+      if(binary||buf.length>4096)return;
       const now=Date.now();ws.lastSeen=now;
       if(now-ws.window>=1000){ws.window=now;ws.count=0}
       if(++ws.count>115)return;
       let o;try{o=JSON.parse(buf)}catch{return}
       if(!o||typeof o!=='object')return;
       const r=ws.match;
-      if(!r){if((o.t==='join'||o.t==='party')&&buf.length<600)enter(ws,o);return}
-      if(o.t==='leave'){depart();ws.close();return}
+      if(!r){if(o.t==='resume')return resume(ws,o);if((o.t==='join'||o.t==='party')&&buf.length<600)enter(ws,o);return}
+      if(o.t==='leave'){depart(true);ws.close();return}
+      if(o.t==='ping'&&Number.isFinite(o.at)){send(ws,{t:'pong',at:o.at});return}
       if(r.waiting){if(ws.count<=25&&buf.length<600)lobbyAction(ws,r,o);return}
-      if(ws.seat===r.host){
-        if(o.t==='frame'&&Array.isArray(o.a)&&o.a.length===8){
-          if(o.end)r.done=true;
-          broadcast(r,{...o,from:ws.seat},ws);
-          if(r.party&&o.end&&o.cut===0)backToLobby(r)
-        }
-      }else if(o.t==='input'&&Array.isArray(o.pos))send(r.seats[r.host],{...o,from:ws.seat})
+      if(o.t==='input')r.game?.input(ws.seat,o,ws.rtt)
     });
-    // Release the seat before a reverse proxy finishes the closing handshake.
-    ws.on('close',depart);
-    function depart(){
+    ws.on('close',()=>depart(false));
+    function depart(explicit){
       const r=ws.match;if(!r)return;
-      ws.match=null;
-      r.seats[ws.seat]=null;
+      ws.match=null;r.seats[ws.seat]=null;
       if(r.waiting)cancelStart(r);
-      if(!r.seats.some(Boolean)){rooms.delete(r.code);return}
-      if(r.waiting){
-        if(ws.seat===r.host)r.host=r.seats.findIndex(Boolean);
-        waiting(r);return
+      else if(r.game){
+        if(!explicit)r.reserved[ws.seat]={token:ws.token,label:ws.label,until:Date.now()+15000};
+        r.game.vacate(ws.seat)
       }
-      if(ws.seat===r.host){
-        if(r.done&&r.party){
-          r.host=r.seats.findIndex(Boolean);broadcast(r,{t:'over'});backToLobby(r);return
-        }
-        if(r.done){
-          rooms.delete(r.code);
-          for(const s of r.seats)if(s){s.match=null;send(s,{t:'over'});s.close()}
-          return
-        }
-        r.host=r.seats.findIndex(Boolean)
-      }
-      roster(r)
+      if(!r.seats.some(Boolean)&&!r.reserved.some(v=>v?.until>Date.now())){dropRoom(r);return}
+      if(ws.seat===r.host)r.host=r.seats.findIndex(Boolean);
+      if(r.waiting)waiting(r);else roster(r)
     }
   });
   // Ping at the protocol level so background tabs can still answer. Two
   // missed replies detect a lost connection before the client falls back.
   const timer=setInterval(()=>{
     const now=Date.now();
+    for(const r of rooms.values())if(!r.seats.some(Boolean)&&!r.reserved.some(v=>v?.until>now))dropRoom(r);
     for(const s of wss.clients){
       if(now-s.lastSeen>4500||(!s.match&&now-s.started>12000)){s.terminate();continue}
-      if(s.readyState===WebSocket.OPEN)s.ping()
+      if(s.readyState===WebSocket.OPEN){s.pingAt=now;s.ping()}
     }
   },2000);
-  timer.unref();server.on('close',()=>clearInterval(timer));
+  timer.unref();server.on('close',()=>{clearInterval(timer);for(const r of rooms.values())dropRoom(r)});
 }
 function onlinePage(bytes){
   const tag=createHash('sha256').update(bytes).digest('hex').slice(0,12);
+  currentBuild=tag;
   return Buffer.from(bytes.toString('utf8').replace('<body data-act=', '<body data-online="'+tag+'" data-act='))
 }
 module.exports={roomsForDelivery,onlinePage};

@@ -1,5 +1,5 @@
 # Roadman Rumble · Recorded Delivery
-This package contains the built game, its licensed assets and the Node service.
+This package contains the built game, its licensed assets, the shared game rules and the Node service.
 
 ## Hosting
 
@@ -11,4 +11,4 @@ Select Create lobby. Copy invite to share a link or tell friends your eight-char
 
 ## Operation
 
-Lobby state lives in memory. Empty rooms are removed. Restarts interrupt sessions. The service owns admission, slot reservations, readiness and host migration. An elected browser runs the match simulation for casual games among friends. There is no ranked anti-cheat or player account system. Bare URLs for local play use http://localhost:3198/.
+Lobby state lives in memory. Empty rooms are removed. Restarts interrupt sessions. The service owns admission, slot reservations, readiness and host migration. The Node process runs each match at 60 Hz with 20 snapshots per second. Browsers predict local inputs and interpolate the other players. Press F3 in a match to view network statistics. An unexpected disconnect gives a bot control and reserves the slot for 15 seconds. There is no ranked anti-cheat or player account system. Bare URLs for local play use http://localhost:3198/.
