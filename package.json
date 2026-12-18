@@ -1,0 +1,16 @@
+{
+  "name": "roadman-rumble",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Roadman Rumble: postcode-wars hero shooter and tower defence, playable online with mates",
+  "main": "delivery-server.js",
+  "scripts": {
+    "start": "node delivery-server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

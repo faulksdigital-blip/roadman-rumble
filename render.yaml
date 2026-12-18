@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: roadman-rumble
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm ci --omit=dev --ignore-scripts
+    startCommand: node delivery-server.js
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
