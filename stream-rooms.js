@@ -11,7 +11,7 @@ function shuffled(a){
   }
   return b
 }
-function streamRooms({rooms,send,reject,label,startGame,startSeat,roster,drawVenue,dropRoom}){
+function streamRooms({rooms,send,reject,label,startGame,startSeat,roster,drawVenue,dropRoom,snipers,canSnipe}){
   const groups=new Map();
   function unique(){
     let code;
@@ -32,9 +32,9 @@ function streamRooms({rooms,send,reject,label,startGame,startSeat,roster,drawVen
     for(const p of g.members){
       const r=p.room;
       if(!p.ws||r?.game)continue;
-      const draft=r?{side:p.side,number:r.number,pick:p.pick,venue:r.venue,
+      const draft=r?{side:p.side,number:r.number,pick:p.pick,venue:r.venue,snipers:snipers(r),
         names:r.seats.map(ws=>ws?.label||null)}:undefined;
-      send(p.ws,{...base,id:p.id,draft})
+      send(p.ws,{...base,id:p.id,draft,snipers:draft?.snipers})
     }
   }
   function enter(ws,code,build,variant,selection,name,role){
@@ -74,15 +74,16 @@ function streamRooms({rooms,send,reject,label,startGame,startSeat,roster,drawVen
       const first=randomInt(2);
       shuffled(squad).forEach((p,i)=>{
         p.side=g.variant===2?-1:((i+first)%2)*4;
-        p.room=r;p.ready=false;p.pick=-1
+        p.room=r;p.ready=false;p.pick=-1;p.ws.sniper=false
       })
     }
     g.until=Date.now()+16000;
     g.timer=setInterval(()=>tick(g),500);g.timer.unref();
     update(g)
   }
-  function pick(p,id){
+  function pick(p,id,sniper=p.ws.sniper){
     if(!Number.isInteger(id)||id<0||id>7||p.side!==-1&&(id&4)!==p.side||p.room.seats[id])return false;
+    p.ws.sniper=sniper===true&&canSnipe(p.room,id,p.pick);
     if(p.pick!==-1)p.room.seats[p.pick]=null;
     p.pick=id;p.room.seats[id]=p.ws;
     return true
@@ -93,7 +94,9 @@ function streamRooms({rooms,send,reject,label,startGame,startSeat,roster,drawVen
   function tick(g){
     const players=assigned(g);
     if(!players.length){stop(g);update(g);return}
-    if(players.every(p=>p.pick>=0))g.until=Math.min(g.until,Date.now()+2000);
+    // The final chooser can still switch kits. Repeated changes never
+    // extend the original draft deadline or restart this grace period.
+    if(players.every(p=>p.pick>=0))g.until=Math.min(g.until,Date.now()+4000);
     if(g.until>Date.now()){update(g);return}
     stop(g);
     for(const p of shuffled(players)){
@@ -133,7 +136,8 @@ function streamRooms({rooms,send,reject,label,startGame,startSeat,roster,drawVen
     if(Math.abs(difference)<2)return;
     const from=difference>0?0:4;
     const options=shuffled(members.filter(p=>p.side===from));
-    const moved=options.find(p=>p.pick<0)||options.find(p=>!r.seats[p.pick^4]);
+    const moved=options.find(p=>p.pick<0)||
+      options.find(p=>!r.seats[p.pick^4]&&!p.ws.sniper)||options.find(p=>!r.seats[p.pick^4]);
     moved.side^=4;
     if(moved.pick>=0)pick(moved,moved.pick^4)
   }
@@ -169,14 +173,19 @@ function streamRooms({rooms,send,reject,label,startGame,startSeat,roster,drawVen
     if(!g||!g.rooms.delete(r))return;
     for(const p of g.members.slice())if(p.room===r){
       if(!p.ws){remove(p);continue}
-      p.ws.match=null;p.room=null;p.ready=false;p.pick=-1
+      p.ws.match=null;p.ws.sniper=false;p.room=null;p.ready=false;p.pick=-1
     }
     update(g)
   }
   function action(ws,o){
     const p=ws.member,g=p.group,host=g.host===p.id;
     if(p.room){
-      if(o.t==='pick'&&p.room.waiting&&pick(p,o.id))tick(g);
+      if(!p.room.waiting)return;
+      if(o.t==='pick'&&pick(p,o.id,o.sniper))tick(g);
+      else if(o.t==='sniper'&&p.pick>=0&&typeof o.sniper==='boolean'){
+        if(!o.sniper||canSnipe(p.room,p.pick))ws.sniper=o.sniper;
+        update(g)
+      }
       return
     }
     switch(o.t){

@@ -30,7 +30,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       send(ws,json)
     }
   }
-  const streams=require('./stream-rooms')({rooms,send,reject,label,startGame,startSeat,roster,drawVenue,dropRoom});
+  const streams=require('./stream-rooms')({rooms,send,reject,label,startGame,startSeat,roster,drawVenue,dropRoom,snipers,canSnipe});
   // The lobby captain may start the round. Only the server can advance it.
   const STEP=1000/60;
   function stopRound(r){
@@ -87,16 +87,25 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       // reconnecting player reclaims it. A new challenger starts on zero.
       const start=r.variant===2?null:s?.base||a.botStart;
       const count=(value,key)=>start?value-start[key]+(s?.stats?.[key]||0):value;
-      return {name:a.name,peer:!!a.peer,kills:count(a.kills,'kos'),deaths:count(a.deaths,'downs'),
-        banked:count(a.banked,'records'),catches:count(a.catches,'catches'),assists:a.assists}
+      return {name:a.name,peer:!!a.peer,sniper:!!a.sniper,kills:count(a.kills,'kos'),deaths:count(a.deaths,'downs'),
+        best:r.variant===2?a.best:undefined,banked:count(a.banked,'records'),catches:count(a.catches,'catches'),assists:a.assists}
     });
     if(!accounts||r.jam||r.variant===2)return;
     const results=r.seats.filter(Boolean).map(ws=>collect(ws,r)).filter(stats=>stats?.id!=null);
     try{accounts.finish(results,!r.inviteOnly&&!r.variant)}
     catch(error){console.error('Career write failed',error.code)}
   }
+  // A substitute keeps the departing player's kit until someone actually
+  // takes that seat. Reconnects and open selectors see the same crew limit.
+  function snipers(r){
+    return r.seats.map((s,i)=>s?!!s.sniper:!!(r.reserved[i]?.sniper||r.game?.players[i]?.sniper))
+  }
+  function canSnipe(r,id,previous=-1){
+    return !r.jam&&(r.variant===2||!snipers(r).some((on,i)=>
+      on&&i!==id&&i!==previous&&(i&4)===(id&4)))
+  }
   function rules(r){
-    return {level:LIVE_LEVEL,venue:r.waiting?r.selection:r.venue,variant:r.variant}
+    return {level:LIVE_LEVEL,venue:r.waiting?r.selection:r.venue,variant:r.variant,snipers:snipers(r)}
   }
   function drawVenue(r){
     // Resolve Random once, after the countdown. Keep the lobby choice for
@@ -155,7 +164,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function startSeat(s,r,type,solo=false,resume=false,prior=null){
     s.token=randomBytes(24).toString('hex');
-    r.game.occupy(s.seat,s.label,resume,solo,!prior);
+    r.game.occupy(s.seat,s.label,resume,solo,!prior,!!s.sniper);
     const offsets=track(s,r,prior);
     send(s,{t:type,offsets,code:r.code,host:r.host,id:s.seat,...rules(r),party:r.party,stream:r.stream?.code,token:s.token})
   }
@@ -192,13 +201,15 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     if(empty(r))dropRoom(r);
     else if(r.formBy)formMatch(r)
   }
-  function lockIn(ws,id){
+  function lockIn(ws,id,sniper){
     const r=ws.picking;
-    if(!Number.isInteger(id)||id<0||id>7||(ws.side!==-1&&(id&4)!==ws.side)||!available(r,id)){
+    if(!Number.isInteger(id)||id<0||id>7||(ws.side!==-1&&(id&4)!==ws.side)||!available(r,id)||
+       sniper===true&&!canSnipe(r,id)){
       pickInfo(ws,true);return
     }
     if(r.done||r.waiting)return reject(ws,'Match unavailable.');
     r.picks.delete(ws);ws.picking=null;
+    ws.sniper=sniper===true;
     takePlace(ws,r,id,ws.pickName,true)
   }
   function quickMatch(jam,build,variant,venue){
@@ -227,7 +238,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     if(ws.player?.id!==seat.player?.id)return reject(ws,'Sign in again before rejoining.');
     if(old)collect(old,r);
     if(r.stream)streams.resume(ws,seat);
-    ws.label=seat.label;
+    ws.label=seat.label;ws.sniper=!!seat.sniper;
     if(old){old.match=null;old.terminate()}
     r.reserved[i]=null;r.seats[i]=ws;ws.seat=i;ws.match=r;
     if(!r.seats[r.host])r.host=i;
@@ -238,7 +249,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function showCountdown(r){
     const names=r.seats.map(s=>s?.label||null),count=secondsLeft(r);
-    for(const s of r.seats)if(s)send(s,{t:'forming',id:s.seat,names,count,choosing:r.picks.size,
+    for(const s of r.seats)if(s)send(s,{t:'forming',id:s.seat,names,snipers:snipers(r),count,choosing:r.picks.size,
       venue:r.venue,extended:r.formBy>r.baseBy});
     for(const ws of r.picks)pickInfo(ws)
   }
@@ -264,7 +275,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function roster(r){
     for(const ws of r.picks)pickInfo(ws);
-    broadcast(r,{t:'roster',host:r.host,code:r.code,names:r.seats.map(s=>s?s.label:null)})
+    broadcast(r,{t:'roster',host:r.host,code:r.code,snipers:snipers(r),names:r.seats.map(s=>s?s.label:null)})
   }
   server.on('upgrade',(req,socket,head)=>{
     const url=req.url.split('?')[0];
@@ -345,7 +356,17 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
         if(ws.seat!==r.host||![0,1,2].includes(msg.variant)||![0,1,2,RANDOM_VENUE].includes(msg.venue))return;
         if(msg.variant===1&&!msg.venue||r.selection===msg.venue&&r.variant===msg.variant)return;
         cancelStart(r);r.variant=msg.variant;r.selection=msg.venue;
-        for(const s of r.seats)if(s)s.ready=false;
+        // Knockout permits duplicate kits. Switching back to teams keeps
+        // the first occupied Sniper seat on each crew in roster order.
+        const taken=new Set();
+        for(const s of r.seats)if(s){
+          s.ready=false;
+          if(s.sniper&&r.variant!==2){
+            const side=s.seat&4;
+            if(taken.has(side))s.sniper=false;
+            taken.add(side)
+          }
+        }
         break
       }
       case 'pick':{
@@ -353,7 +374,15 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
         if(!Number.isInteger(i)||i<0||i>7||r.seats[i]){waiting(r);return}
         cancelStart(r);
         if(ws.seat===r.host)r.host=i;
+        if(ws.sniper&&!canSnipe(r,i,ws.seat))ws.sniper=false;
         r.seats[ws.seat]=null;ws.seat=i;r.seats[i]=ws;ws.ready=false;
+        break
+      }
+      case 'sniper':{
+        if(typeof msg.sniper!=='boolean')return;
+        if(msg.sniper!==!!ws.sniper&&(!msg.sniper||canSnipe(r,ws.seat))){
+          cancelStart(r);ws.sniper=msg.sniper;ws.ready=false
+        }
         break
       }
       case 'name':
@@ -461,7 +490,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       }
       if(ws.picking){
         if(o.t==='leave'){cancelPick(ws);ws.close();return}
-        if(o.t==='lock'&&ws.count<=25)lockIn(ws,o.id);
+        if(o.t==='lock'&&ws.count<=25)lockIn(ws,o.id,o.sniper);
         return
       }
       if(!r){
@@ -486,7 +515,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
           // Fifteen seconds exclusive. In an invite lobby a sleeping client
           // can still recover an unclaimed seat for a further minute.
           const until=Date.now()+15000;
-          r.reserved[ws.seat]={token:ws.token,label:ws.label,player:ws.player,stats,until,
+          r.reserved[ws.seat]={token:ws.token,label:ws.label,player:ws.player,sniper:!!ws.sniper,stats,until,
             reclaimUntil:until+(r.party?60000:0)}
         }
         r.game.vacate(ws.seat)
