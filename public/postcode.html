@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Pirate radio in Peckham. Choose one of four local legends and take back Palmer Street. A first-person desktop game for keyboard and mouse.">
+<meta name="description" content="Fight for South London’s pirate airwaves in this 4v4 first-person game. Drop rivals, grab their vinyl and launch it through a lit studio window.">
 <title>Roadman Rumble · Recorded Delivery</title>
 <style>@font-face{font-family:'Anton';font-weight:400;font-display:swap;src:url('assets/anton-400.woff2') format('woff2')}
 @font-face{font-family:'League Gothic';font-weight:400;font-display:swap;src:url('assets/league-gothic-400.woff2') format('woff2')}
@@ -14758,7 +14758,10 @@ function drawOverlay(dt){
     if(a.life<=0){S.stamps.splice(i,1);continue}
     const p=project(a.x,a.y,a.z,w,h);if(p.z>1)continue;
     ink.globalAlpha=Math.min(1,a.life*6);
-    word(a.amount,p.x+29+(1-a.life)*27,p.y+13-(.49-a.life)*80,a.crit?21:16,a.crit?'#ffcb59':cream,'center',true,3);ink.globalAlpha=1
+    // Regeneration can leave fractional HP on the killing hit. Only round
+    // the label, and never show zero for a hit that dealt damage.
+    const damage=Math.max(1,Math.round(a.amount));
+    word(damage,p.x+29+(1-a.life)*27,p.y+13-(.49-a.life)*80,a.crit?21:16,a.crit?'#ffcb59':cream,'center',true,3);ink.globalAlpha=1
   }
   if(showMap){
     if(S.war?.delivery||S.war?.rewind)mixMap(w,h);
