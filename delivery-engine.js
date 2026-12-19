@@ -92,7 +92,7 @@ const acts=[
 ];
 if(!Object.hasOwn(acts,prefs.hero)||!Number.isInteger(prefs.hero))prefs.hero=0;
 S.hero=prefs.hero;S.choices=[];S.ultimate=0;
-// The kit belongs to the seat. Names and art belong to the crew.
+// The eight simulation seats stay fixed. Each crew drafts four of five characters.
 const recordActs=[
   ['MC Pull-Up','pullup'],['Lil Meal Deal','meal'],
   ['Big Zip','zip','Gets in free. Everyone thinks he runs the door.'],['Kez','kez'],
@@ -101,10 +101,8 @@ const recordActs=[
   ['The Landlord','landlord','Still wants the deposit for the speakers.'],
   ['Patch','patch','Kez taught him everything except when to stop.']
 ].map(([name,art,line],i)=>({...acts[i%4],name,art,line:line||acts[i%4].line}));
-const botNames=recordActs.map(a=>a.name);
-// The optional rifle follows a seat without changing its character or role ID.
-const sniperKits=recordActs.map(character=>({
-  ...character,role:'Sniper',colour:'#b0e650',hp:105,mag:6,speed:.98,delay:.86,
+const sniperStats={
+  role:'Sniper',hp:105,mag:6,speed:.98,delay:.86,
   tape:'Long wave',primary:'Hold right click to focus. Fire when the scope settles.',
   passive:'Fine tune',trait:'Focused shots hit harder. A glint gives away your position.',
   e:'Updraft',cd:9,skill:'Launch up to 10 m. Steer onto a roof with WASD.',
@@ -114,13 +112,20 @@ const sniperKits=recordActs.map(character=>({
     [['Quick scope','Focus 25% sooner'],['Extended scan','Spot Check lasts 2s longer']],
     [['Short wave','Updraft recharges 2s sooner'],['Extended mix','High Frequency lasts 2s longer']]
   ]
-}));
-function sniperKit(index){return sniperKits[index]}
+};
+recordActs.push(
+  {...sniperStats,name:'Scope',art:'scope',colour:'#74e1fa',line:'Clocked you from the next postcode.'},
+  {...sniperStats,name:'Shutter',art:'shutter',colour:'#ff8639',line:'One shot. Then the shutters come down.'}
+);
+const crewChoices=[[0,1,2,3,8],[4,5,6,7,9]];
+const botNames=recordActs.map(a=>a.name);
+function sniperKit(index){return recordActs[index>=8?index:index>=4?9:8]}
+function characterSide(id){return id===9||id>=4&&id<8?4:0}
 // Declare the active player before any preview can query the loadout.
 let P={};
 function act(){
   const seat=S.hero+(S.war?.delivery&&(S.war.dedicated?P?.id>=4:S.war.reverseCrew)?4:0);
-  if(P?.sniper)return sniperKit(seat);
+  if(P?.sniper)return sniperKit(P.character>=8?P.character:seat);
   return S.war?.delivery?recordActs[seat]:acts[S.hero]
 }
 function sniperFocus(a){return clamp(a.aim||0,0,1)}
@@ -701,6 +706,7 @@ function heroStep(dt,holding=S.war?.holder===P){
   u.charge=Math.min(100,u.charge+dt*(u.sniper||S.hero?4.2:2.65));
   if(!replaying&&(mouse.fire||u.tap>0)&&!u.delay&&!u.reloadTimer&&!u.jamTimer)firePulse();
 }
+function characterAt(room,seat){return room?.characters?.[seat]??seat}
 // The wire carries 120 Hz control samples, never positions, victims or damage.
 // Consecutive samples are batched per socket. Both sides use heroStep.
 const controlKeys=['KeyW','KeyS','KeyA','KeyD','ShiftLeft','KeyC','Space'];
@@ -1310,6 +1316,10 @@ function captureRelease(m,q){
   if(m.practice||m.ffa)return;
   const h=playHistory(m,q.owner);
   q.name=playName(q.owner);
+  // Capture identity and feet at release. The player can switch, leave
+  // or land before this play is shown.
+  q.character=q.owner.character;
+  q.fromY??=q.owner.y;
   q.combo=h;
   q.before=h.kos.filter(t=>S.age-t<=4).length;
   q.after=0
@@ -1332,14 +1342,15 @@ function replayPath(route){
   route.forEach((p,i)=>{if(p.bank)indices.add(i)});
   return [...indices].sort((a,b)=>a-b).map(i=>route[i])
 }
-function rankDelivery(m,q,metres){
+function rankDelivery(m,q,metres,winning=false){
   if(m.practice||m.ffa||q.route?.length<2||!q.route)return;
   const {owner,goal,team,count,fromX,fromZ}=q;
   const shot={owner,goal,team,count,fromX,fromZ,name:q.name||playName(owner),
-    route:replayPath(q.route),at:S.age,
+    route:replayPath(q.route),at:S.age,character:q.character,fromY:q.fromY,
     play:{metres,air:!!q.air,slide:!!q.slide&&!q.air,bounces:q.bounces||0,
       before:q.before||0,after:q.after||0,score:0}};
   rankPlay(m,shot);
+  if(winning)m.winningShot=shot;
   if(q.combo&&q.combo===m.plays?.get(owner)){
     const h=q.combo;
     h.recent=h.recent.filter(v=>S.age-v.at<=3);
@@ -1368,8 +1379,13 @@ function rankKO(m,src,v,crit=false){
   // A respawn, substitution or disconnect ends the previous combo.
   m.plays.delete(v)
 }
+// Share one end clock. If the winner also earned the highlight, show it once.
+const bestReplayTime=3.62,winningReplayTime=4.38,winningIntroTime=3.02;
+function replayDuration(winner,best){
+  return winner?(winner===best?winningReplayTime:winningIntroTime+bestReplayTime):bestReplayTime
+}
 function showBestShot(m){
-  if(!m.ffa&&!m.practice&&m.bestShot)startFinalShot(m,m.bestShot)
+  if(!m.ffa&&!m.practice&&m.bestShot)startFinalShot(m,m.bestShot,m.winningShot)
 }
 // Recorded Delivery. The centres and normals here govern both the glass
 // and the goal test. Every live room can be used by either crew.
@@ -1538,7 +1554,7 @@ function vinylLine(a,x,y,z){
 }
 function discOrigin(a){
   return {x:a.x,y:a.y+(a===P?P.eye:1.44),z:a.z,age:0,bounces:0,team:a.team,
-    owner:a,air:!a.ground,slide:a.slide>0,fromX:a.x,fromZ:a.z,count:a.vinyl}
+    owner:a,air:!a.ground,slide:a.slide>0,fromX:a.x,fromY:a.y,fromZ:a.z,count:a.vinyl}
 }
 function lineUpVinyl(m){
   const q=discOrigin(P),c=Math.cos(P.pitch),dx=Math.sin(P.yaw)*c,dz=-Math.cos(P.yaw)*c,dy=Math.sin(P.pitch);
@@ -1796,7 +1812,7 @@ function bankVinyl(m,q){
     }else message=g.id!==d.id?'WRONG STUDIO':d.banks===2?'BANK IT TWICE':'BANK IT ONCE'
   }
   m.flashTime=.82;m.flashTeam=q.team;
-  rankDelivery(m,q,metres);airlink.scored(a,q,trick,metres);
+  rankDelivery(m,q,metres,win);airlink.scored(a,q,trick,metres);
   if(!mine&&!a.peer)botGain(a,6+q.count*2+(trick?9:0));
   if(mine){
     m.bankedFX=1.92;S.recent=null;
@@ -1806,12 +1822,12 @@ function bankVinyl(m,q){
     announce(message,metres+' m    /    '+g.name+(trick&&!m.practice?'    /    +9% ULT':''),1.92)
   }else if(m.bankedFX<=0){
     if(!win&&!called&&q.team<0)booth.against(m,points);
-    m.news={team:q.team,text:a.name.toUpperCase()+'    +'+points+'    /    '+g.name,life:1.93}
+    m.news={team:q.team,text:(q.name||a.name).toUpperCase()+'    +'+points+'    /    '+g.name,life:1.93}
   }
   FM.fx(q.team<0?'discAgainst':win?'discWin':trick||debut?'discTrick':'discScore',0,mine?1:q.team>0?.68:.62);
   if(m.crossfade&&!win)pressMaster(m,g);
   if(win){
-    closeDelivery(m,q.team,a.name+' hit '+g.name+' from '+metres+' m out.');
+    closeDelivery(m,q.team,(q.name||a.name)+' hit '+g.name+' from '+metres+' m out.');
   }
 }
 // Both the browser and server consume this plan. Coordinates are in metres.
@@ -3101,19 +3117,22 @@ const players=m.actors,history=[],events=[];
 let tick=0,serial=0,viewTime=null;
 P=observer;
 for(let id=0;id<8;id++){
-  const a={id,slot:id%4,role:id%4,team:id<4?1:-1,kind:'bot',name:botNames[id],kills:0,deaths:0,
+  const a={id,character:id,slot:id%4,role:id%4,team:id<4?1:-1,kind:'bot',name:botNames[id],kills:0,deaths:0,
     choices:[],ultimate:0,progress:0,assists:0,blocks:0,ack:0};
   resetCourier(a);players.push(a);m.bots.push(a);respawnCourier(a,m,true)
 }
 if(m.crossfade)pressMaster(m);
 else if(m.ffa)knockoutDrop(m);
 else seedVinyl(m);
-// Send only the highest rated play, after the result is final. Centimetres
-// keep the one-off result message small and the same for every spectator.
-function startFinalShot(match,q){
-  m.replay={by:q.owner.id,name:q.name,play:q.play,studio:q.goal.id,count:q.count,x:q.fromX,z:q.fromZ,
-    path:q.route.map(p=>[p.x,p.y,p.z].map(v=>Math.round(v*100)))};
-  m.cut=3.62
+// Store the actual trajectory, crew identity and launch position, even
+// for a disconnected thrower. Quantise positions to centimetres on the wire.
+function startFinalShot(match,best,winner){
+  const pack=q=>({by:q.owner.id,character:q.character,name:q.name,play:q.play,studio:q.goal.id,
+    count:q.count,x:q.fromX,y:q.fromY,z:q.fromZ,winning:q===winner,
+    path:q.route.map(p=>[p.x,p.y,p.z].map(v=>Math.round(v*100)))});
+  match.replay=pack(best);
+  if(winner&&winner!==best)match.finalDelivery=pack(winner);
+  match.cut=replayDuration(winner,best)
 }
 function closeDelivery(match,team,line){
   if(m.closed)return;
@@ -3138,14 +3157,15 @@ function spawn(a,initial){
     lastInput:tick,inbox:[],tunedUntil:0,taggers:{},snap:(a.snap||0)+1});
   restore(a)
 }
-function occupy(id,name,resume=false,_solo=false,newPlayer=false,sniper=false){
+function occupy(id,name,resume=false,_solo=false,newPlayer=false,sniper=false,character=sniper?(id<4?8:9):id){
   const a=players[id];
   m.plays?.delete(a);
   a.peer=true;a.name=name;a.inbox=[];a.ack=a.received=0;a.credit=4;a.lastInput=tick;
   if(!resume){
-    // Seat and portrait are stable across substitutions. A kit belongs to
-    // the current occupant, including a bot covering a disconnected sniper.
-    if(!!a.sniper!==!!sniper){
+    // Preserve the drafted character across disconnects and bot cover.
+    // A substitute choosing a different character starts with fresh perks.
+    if(a.character!==character||!!a.sniper!==!!sniper){
+      a.character=character;
       a.choices=[];a.progress=a.ultimate=0;
       a.sniper=!!sniper
     }
@@ -3182,7 +3202,7 @@ function vacate(id){
   const keep={x:a.x,y:a.y,z:a.z,born:a.born,safe:m.ffa?a.safe:0,hp:a.hp,vinyl:a.vinyl,dead:a.dead,fall:a.fall,respawn:a.respawn,
     ground:a.ground,yaw:Math.PI-a.yaw,toss:a.toss,vinylThrow:a.vinylThrow};
   respawnCourier(a,m,true);
-  Object.assign(a,keep,{peer:false,name:botNames[id],cloak:0,vinylAim:false,inbox:[],
+  Object.assign(a,keep,{peer:false,name:botNames[a.character],cloak:0,vinylAim:false,inbox:[],
     barrier:null,radioBox:null,garden:null});
   a.hp=Math.min(a.hp,a.max)
 }

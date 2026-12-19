@@ -30,27 +30,35 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       send(ws,json)
     }
   }
-  const streams=require('./stream-rooms')({rooms,send,reject,label,startGame,startSeat,roster,drawVenue,dropRoom,snipers,canSnipe});
+  const streams=require('./stream-rooms')({rooms,send,reject,label,startGame,startSeat,roster,drawVenue,dropRoom,lineup,claim});
   // The lobby captain may start the round. Only the server can advance it.
   const STEP=1000/60;
   function stopRound(r){
-    clearTimeout(r.pump);r.game=null;r.reserved.fill(null)
+    clearTimeout(r.pump);r.game=null;r.playing=null;r.reserved.fill(null)
   }
   function dropRoom(r){
     dismissPicks(r);cancelStart(r);stopRound(r);rooms.delete(r.code);streams.finish(r)
   }
   function publish(r){
-    const frame=r.game.snapshot();
-    if(frame.end)frame.board=r.game.m.finalBoard;
-    // Final frames are always sent on the ordered socket. Attach the
-    // winning path once. The rest of the countdown carries only the clock.
-    if(r.game.m.replay){frame.replay=r.game.m.replay;r.game.m.replay=null}
+    const frame=r.game.snapshot(),m=r.game.m;
+    if(frame.end)frame.board=m.finalBoard;
+    let withClips;
     frame.hz=r.hz;frame.ms=+r.cost.toFixed(2);
     const base=JSON.stringify(frame).slice(0,-1);
     for(const s of r.seats)if(s&&s.readyState===WebSocket.OPEN){
       if(s.bufferedAmount>350000){s.terminate();continue}
       if(s.bufferedAmount>24000&&!frame.end)continue;
-      send(s,base+',"you":'+JSON.stringify(r.game.personal(s.seat))+'}')
+      // Each socket gets both clips on its first two closed frames, then
+      // every 600 ms and at zero. A reconnect starts its own sequence.
+      let packet=base;
+      if(frame.end&&(m.replay||m.finalDelivery)){
+        const index=s.endFrames++;
+        if(index<2||index%12===0||frame.cut<=0){
+          withClips??=JSON.stringify({...frame,replay:m.replay,finalDelivery:m.finalDelivery}).slice(0,-1);
+          packet=withClips
+        }
+      }
+      send(s,packet+',"you":'+JSON.stringify(r.game.personal(s.seat))+'}')
     }
   }
   // A seat may have been controlled by a bot or another player. Track just
@@ -87,7 +95,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       // reconnecting player reclaims it. A new challenger starts on zero.
       const start=r.variant===2?null:s?.base||a.botStart;
       const count=(value,key)=>start?value-start[key]+(s?.stats?.[key]||0):value;
-      return {name:a.name,peer:!!a.peer,sniper:!!a.sniper,kills:count(a.kills,'kos'),deaths:count(a.deaths,'downs'),
+      return {name:a.name,peer:!!a.peer,character:r.playing[i],sniper:r.playing[i]>=8,kills:count(a.kills,'kos'),deaths:count(a.deaths,'downs'),
         best:r.variant===2?a.best:undefined,banked:count(a.banked,'records'),catches:count(a.catches,'catches'),assists:a.assists}
     });
     if(!accounts||r.jam||r.variant===2)return;
@@ -95,17 +103,67 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     try{accounts.finish(results,!r.inviteOnly&&!r.variant)}
     catch(error){console.error('Career write failed',error.code)}
   }
-  // A substitute keeps the departing player's kit until someone actually
-  // takes that seat. Reconnects and open selectors see the same crew limit.
-  function snipers(r){
-    return r.seats.map((s,i)=>s?!!s.sniper:!!(r.reserved[i]?.sniper||r.game?.players[i]?.sniper))
-  }
-  function canSnipe(r,id,previous=-1){
-    return !r.jam&&(r.variant===2||!snipers(r).some((on,i)=>
-      on&&i!==id&&i!==previous&&(i&4)===(id&4)))
+  // Physical seats are network identities and spawn points. The original
+  // eight characters own their seats. Each Sniper can use a spare seat.
+  const characterSide=id=>id<8?id&4:(id-8)*4;
+  function lineup(r){
+    const characters=r.playing||r.seats.map((s,i)=>s?.character??i);
+    return {characters,snipers:characters.map(id=>id>=8)}
   }
   function rules(r){
-    return {level:LIVE_LEVEL,venue:r.waiting?r.selection:r.venue,variant:r.variant,snipers:snipers(r)}
+    return {level:LIVE_LEVEL,venue:r.waiting?r.selection:r.venue,variant:r.variant,...lineup(r)}
+  }
+  function assign(r,ws,i,character){
+    ws.seat=i;ws.character=character;r.seats[i]=ws;
+    if(ws.member)ws.member.pick=i
+  }
+  function spare(r,character,old=-1){
+    const same=i=>(i&4)===characterSide(character);
+    if(old>=0&&same(old))return old;
+    const i=r.seats.findIndex((_,i)=>same(i)&&available(r,i));
+    if(i>=0||r.variant!==2)return i;
+    return old>=0?old:r.seats.findIndex((_,i)=>available(r,i))
+  }
+  // Validate the entire move before mutating either player. A lobby move
+  // can free up an original character without changing the Sniper's pick.
+  // A running match never moves a human or their reconnect reservation.
+  function claim(r,ws,id,side=-1){
+    if(!Number.isInteger(id)||id<0||id>9||side!==-1&&characterSide(id)!==side)return false;
+    const old=r.seats.indexOf(ws),host=r.seats[r.host];
+    if(old>=0&&ws.character===id)return false;
+    let target=id,move=-1;
+    if(id>=8){
+      const existing=lineup(r).characters.indexOf(id);
+      // Take the bot already playing this character before replacing another.
+      if(existing>=0&&!available(r,existing))return false;
+      target=existing>=0?existing:spare(r,id,old);
+      if(target<0)return false
+    }else if(target!==old&&!available(r,target)){
+      const other=r.seats[target];
+      if(r.game||!other||other.character<8)return false;
+      move=spare(r,other.character,old);
+      if(move<0)return false
+    }
+    if(old>=0)r.seats[old]=null;
+    if(move>=0)assign(r,r.seats[target],move,r.seats[target].character);
+    assign(r,ws,target,id);
+    if(host)r.host=host.seat;
+    return true
+  }
+  function restoreCrews(r){
+    // An FFA roster can have five characters from a single crew. Rehome
+    // both Snipers first. Only the fifth pick may need a different kit.
+    const captain=r.seats[r.host],scopes=r.seats.filter(s=>s?.character>=8);
+    for(const s of scopes)r.seats[s.seat]=null;
+    for(const s of scopes){
+      const target=spare(r,s.character,s.seat);
+      if(target>=0)assign(r,s,target,s.character)
+    }
+    for(const s of scopes)if(r.seats[s.seat]!==s){
+      const free=r.seats.findIndex(v=>!v);
+      assign(r,s,free,free)
+    }
+    if(captain)r.host=captain.seat
   }
   function drawVenue(r){
     // Resolve Random once, after the countdown. Keep the lobby choice for
@@ -117,6 +175,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function startGame(r){
     if(r.party)drawVenue(r);
+    r.playing=lineup(r).characters;
     r.game=makeGame(LIVE_LEVEL,r.venue,r.variant);
     r.hz=60;r.cost=0;
     let next=performance.now()+STEP,start=next-STEP,count=0,total=0,frames=0;
@@ -164,7 +223,9 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function startSeat(s,r,type,solo=false,resume=false,prior=null){
     s.token=randomBytes(24).toString('hex');
-    r.game.occupy(s.seat,s.label,resume,solo,!prior,!!s.sniper);
+    s.endFrames=0;
+    r.playing[s.seat]=s.character;
+    r.game.occupy(s.seat,s.label,resume,solo,!prior,s.character>=8,s.character);
     const offsets=track(s,r,prior);
     send(s,{t:type,offsets,code:r.code,host:r.host,id:s.seat,...rules(r),party:r.party,stream:r.stream?.code,token:s.token})
   }
@@ -201,16 +262,12 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     if(empty(r))dropRoom(r);
     else if(r.formBy)formMatch(r)
   }
-  function lockIn(ws,id,sniper){
+  function lockIn(ws,id){
     const r=ws.picking;
-    if(!Number.isInteger(id)||id<0||id>7||(ws.side!==-1&&(id&4)!==ws.side)||!available(r,id)||
-       sniper===true&&!canSnipe(r,id)){
-      pickInfo(ws,true);return
-    }
     if(r.done||r.waiting)return reject(ws,'Match unavailable.');
+    if(!claim(r,ws,id,ws.side)){pickInfo(ws,true);return}
     r.picks.delete(ws);ws.picking=null;
-    ws.sniper=sniper===true;
-    takePlace(ws,r,id,ws.pickName,true)
+    takePlace(ws,r,ws.seat,ws.pickName,true)
   }
   function quickMatch(jam,build,variant,venue){
     // Prefer human opponents over opening another match full of bots.
@@ -238,7 +295,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     if(ws.player?.id!==seat.player?.id)return reject(ws,'Sign in again before rejoining.');
     if(old)collect(old,r);
     if(r.stream)streams.resume(ws,seat);
-    ws.label=seat.label;ws.sniper=!!seat.sniper;
+    ws.label=seat.label;ws.character=seat.character;
     if(old){old.match=null;old.terminate()}
     r.reserved[i]=null;r.seats[i]=ws;ws.seat=i;ws.match=r;
     if(!r.seats[r.host])r.host=i;
@@ -249,7 +306,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function showCountdown(r){
     const names=r.seats.map(s=>s?.label||null),count=secondsLeft(r);
-    for(const s of r.seats)if(s)send(s,{t:'forming',id:s.seat,names,snipers:snipers(r),count,choosing:r.picks.size,
+    for(const s of r.seats)if(s)send(s,{t:'forming',id:s.seat,names,...lineup(r),count,choosing:r.picks.size,
       venue:r.venue,extended:r.formBy>r.baseBy});
     for(const ws of r.picks)pickInfo(ws)
   }
@@ -275,7 +332,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function roster(r){
     for(const ws of r.picks)pickInfo(ws);
-    broadcast(r,{t:'roster',host:r.host,code:r.code,snipers:snipers(r),names:r.seats.map(s=>s?s.label:null)})
+    broadcast(r,{t:'roster',host:r.host,code:r.code,...lineup(r),names:r.seats.map(s=>s?s.label:null)})
   }
   server.on('upgrade',(req,socket,head)=>{
     const url=req.url.split('?')[0];
@@ -355,34 +412,15 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       case 'pitch':{
         if(ws.seat!==r.host||![0,1,2].includes(msg.variant)||![0,1,2,RANDOM_VENUE].includes(msg.venue))return;
         if(msg.variant===1&&!msg.venue||r.selection===msg.venue&&r.variant===msg.variant)return;
+        const restore=r.variant===2&&msg.variant!==2;
         cancelStart(r);r.variant=msg.variant;r.selection=msg.venue;
-        // Knockout permits duplicate kits. Switching back to teams keeps
-        // the first occupied Sniper seat on each crew in roster order.
-        const taken=new Set();
-        for(const s of r.seats)if(s){
-          s.ready=false;
-          if(s.sniper&&r.variant!==2){
-            const side=s.seat&4;
-            if(taken.has(side))s.sniper=false;
-            taken.add(side)
-          }
-        }
+        if(restore)restoreCrews(r);
+        for(const s of r.seats)if(s)s.ready=false;
         break
       }
       case 'pick':{
-        const i=msg.id;
-        if(!Number.isInteger(i)||i<0||i>7||r.seats[i]){waiting(r);return}
-        cancelStart(r);
-        if(ws.seat===r.host)r.host=i;
-        if(ws.sniper&&!canSnipe(r,i,ws.seat))ws.sniper=false;
-        r.seats[ws.seat]=null;ws.seat=i;r.seats[i]=ws;ws.ready=false;
-        break
-      }
-      case 'sniper':{
-        if(typeof msg.sniper!=='boolean')return;
-        if(msg.sniper!==!!ws.sniper&&(!msg.sniper||canSnipe(r,ws.seat))){
-          cancelStart(r);ws.sniper=msg.sniper;ws.ready=false
-        }
+        if(!claim(r,ws,msg.id)){waiting(r);return}
+        cancelStart(r);ws.ready=false;
         break
       }
       case 'name':
@@ -458,10 +496,10 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     takePlace(ws,r,seat(r,role),msg.name)
   }
   function takePlace(ws,r,id,name,locked=false){
-    ws.seat=id;r.reserved[ws.seat]=null;ws.match=r;ws.ready=false;
+    if(!locked)assign(r,ws,id,id);
+    r.reserved[ws.seat]=null;ws.match=r;ws.ready=false;
     if(r.host<0)r.host=ws.seat;
     ws.label=label(ws,name);
-    r.seats[ws.seat]=ws;
     if(r.waiting){waiting(r);return}
     const fresh=!r.game;
     if(fresh&&!r.inviteOnly&&(locked||r.formBy||r.picks.size)){formMatch(r);return}
@@ -490,7 +528,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       }
       if(ws.picking){
         if(o.t==='leave'){cancelPick(ws);ws.close();return}
-        if(o.t==='lock'&&ws.count<=25)lockIn(ws,o.id,o.sniper);
+        if(o.t==='lock'&&ws.count<=25)lockIn(ws,o.id);
         return
       }
       if(!r){
@@ -515,7 +553,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
           // Fifteen seconds exclusive. In an invite lobby a sleeping client
           // can still recover an unclaimed seat for a further minute.
           const until=Date.now()+15000;
-          r.reserved[ws.seat]={token:ws.token,label:ws.label,player:ws.player,sniper:!!ws.sniper,stats,until,
+          r.reserved[ws.seat]={token:ws.token,label:ws.label,player:ws.player,character:ws.character,stats,until,
             reclaimUntil:until+(r.party?60000:0)}
         }
         r.game.vacate(ws.seat)
