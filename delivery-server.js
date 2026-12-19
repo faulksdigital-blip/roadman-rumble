@@ -17,7 +17,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   // Only a reviewed game origin may open a guest socket. Never forward a
   // website session or let portal guests enter web or invitation rooms.
   const jamOrigins=new Set((process.env.RR_OPENGAME_ORIGINS||'').split(',').map(s=>s.trim())
-    .filter(s=>/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.opengame\.gg$/.test(s)));
+    .filter(s=>/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:opengame\.gg|opengamesandbox\.com)$/.test(s)));
   const rooms=new Map();
   const send=(ws,data)=>{
     if(ws.readyState===WebSocket.OPEN)ws.send(typeof data==='string'?data:JSON.stringify(data))
@@ -115,6 +115,8 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function assign(r,ws,i,character){
     ws.seat=i;ws.character=character;r.seats[i]=ws;
+    // A sniper can move to another slot during the draft. Keep names unique.
+    if(ws.jam)ws.label=label(ws);
     if(ws.member)ws.member.pick=i
   }
   function spare(r,character,old=-1){
@@ -269,16 +271,16 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     r.picks.delete(ws);ws.picking=null;
     takePlace(ws,r,ws.seat,ws.pickName,true)
   }
-  function quickMatch(jam,build,variant,venue){
+  function quickMatch(jam,build,variant,venue,legacyJam){
     // Prefer human opponents over opening another match full of bots.
     let best=null,population=-1;
     for(const r of rooms.values()){
-      if(r.jam!==jam||r.build!==build||r.inviteOnly||r.done||r.variant!==variant)continue;
+      if(r.jam!==jam||r.legacyJam!==legacyJam||r.build!==build||r.inviteOnly||r.done||r.variant!==variant)continue;
       // Random is flexible until launch or the first fixed-map player.
-      if(venue!==RANDOM_VENUE&&r.venue!==venue&&(jam||r.game||r.selection!==RANDOM_VENUE))continue;
+      if(venue!==RANDOM_VENUE&&r.venue!==venue&&(legacyJam||r.game||r.selection!==RANDOM_VENUE))continue;
       // Invitations and reconnects may still target the exact room. Fresh
       // public searches shouldn't drop a player into the closing replay.
-      if(!jam&&r.game&&!r.game.accepting())continue;
+      if(!legacyJam&&r.game&&!r.game.accepting())continue;
       const humans=r.seats.filter(Boolean).length+r.picks.size;
       if(humans>population&&vacancy(r)){best=r;population=humans}
     }
@@ -335,21 +337,22 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     broadcast(r,{t:'roster',host:r.host,code:r.code,...lineup(r),names:r.seats.map(s=>s?s.label:null)})
   }
   server.on('upgrade',(req,socket,head)=>{
-    const url=req.url.split('?')[0];
-    if(classic&&url==='/ws')return classic.handleUpgrade(req,socket,head,ws=>classic.emit('connection',ws,req));
-    if(url!==endpoint||wss.clients.size>=128){socket.destroy();return}
-    const origin=req.headers.origin;
-    req.jam=jamOrigins.has(origin);
+    const url=req.url.split('?')[0],origin=req.headers.origin;
+    // The exact origin is also the matchmaking and reconnect boundary.
+    // A private preview cannot join the published game or the website.
+    req.jam=jamOrigins.has(origin)?origin:false;
     if(origin&&!req.jam&&origin!=='https://'+req.headers.host&&origin!=='http://'+req.headers.host){
       socket.destroy();return
     }
+    if(!req.jam&&classic&&url==='/ws')return classic.handleUpgrade(req,socket,head,ws=>classic.emit('connection',ws,req));
+    if(url!==endpoint||wss.clients.size>=128){socket.destroy();return}
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req))
   });
   function crew(r){
     const left=spaces(r,0),right=spaces(r,4);
     // One fair draw for each pair of arrivals. Count character selectors
     // and reconnect holds so the next player balances the smaller crew.
-    if(left!==right||r.jam||r.variant===2)return left>=right?0:4;
+    if(left!==right||r.legacyJam||r.variant===2)return left>=right?0:4;
     // With equally many protected seats, help the side whose players
     // are still reconnecting. A hold keeps its original seat either way.
     const now=Date.now();
@@ -359,7 +362,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   function seat(r,role){
     const first=crew(r);
     if(available(r,first+role))return first+role;
-    if((r.jam||r.variant===2)&&spaces(r,0)===spaces(r,4)&&available(r,4-first+role))return 4-first+role;
+    if((r.legacyJam||r.variant===2)&&spaces(r,0)===spaces(r,4)&&available(r,4-first+role))return 4-first+role;
     const best=r.seats.findIndex((_,i)=>available(r,i)&&(i&4)===first);
     return best>=0?best:r.seats.findIndex((_,i)=>available(r,i))
   }
@@ -440,7 +443,13 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     const code=typeof msg.code==='string'&&/^[0-9A-F]{8}$/.test(msg.code)?msg.code:'';
     const build=typeof msg.build==='string'?msg.build.slice(0,18):'';
     if(currentBuild&&build!==currentBuild)return reject(ws,'Refresh for the latest multiplayer build.');
-    if(ws.jam&&(find||pre||msg.code||msg.variant))return reject(ws,'Quick play only.');
+    // Old portal clients go straight into Delivery. Keep them separate
+    // so a direct join cannot claim a seat reserved by a draft.
+    const legacyJam=!!ws.jam&&msg.t==='join';
+    if(ws.jam){
+      const delivery=msg.variant===undefined||msg.variant===0;
+      if(msg.code||!(find||legacyJam)||!(delivery||find&&msg.variant===2))return reject(ws,'Quick play only.')
+    }
     if(msg.code&&!code)return reject(ws,'Check the eight-character code.');
     if(ws.player&&streams.busy(ws.player.id))return reject(ws,'Already in a stream lobby.');
     if(ws.player&&Array.from(rooms.values()).some(room=>[...room.picks].some(s=>s.player?.id===ws.player.id)||room.seats.some(other=>other?.player?.id===ws.player.id)||
@@ -461,7 +470,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       if(ws.jam||(!pre&&msg.t!=='stream'))return reject(ws,'Join the stream lobby first.');
       releaseHolds();return streams.enter(ws,code,build,variant,venue,msg.name,role)
     }
-    let r=code?rooms.get(code):pre?null:quickMatch(ws.jam,build,variant,venue);
+    let r=code?rooms.get(code):pre?null:quickMatch(ws.jam,build,variant,venue,legacyJam);
     if(pre&&code&&!r)return reject(ws,'Lobby closed or code not found.');
     if(r){
       if(r.stream||r.jam!==ws.jam)return reject(ws,'Match unavailable.');
@@ -475,7 +484,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       if(rooms.size>=16)return reject(ws,'All match rooms are busy. Try again shortly.');
       let id=code||randomBytes(4).toString('hex').toUpperCase();
       while(rooms.has(id)||streams.has(id))id=randomBytes(4).toString('hex').toUpperCase();
-      r={code:id,jam:ws.jam,inviteOnly:pre||!!code,party:pre,waiting:pre,count:0,selection:venue,variant,
+      r={code:id,jam:ws.jam,legacyJam,inviteOnly:pre||!!code,party:pre,waiting:pre,count:0,selection:venue,variant,
         reserved:Array(8).fill(null),seats:Array(8).fill(null),picks:new Set(),host:-1,build};
       if(!pre)drawVenue(r);
       rooms.set(id,r)
@@ -483,12 +492,12 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     releaseHolds();
     // Freeze the first explicit choice even if Random happened to draw
     // the same map. No later search can move this group to another map.
-    const fixed=!code&&!ws.jam&&!r.inviteOnly&&!r.game&&
+    const fixed=!code&&!legacyJam&&!r.inviteOnly&&!r.game&&
       r.selection===RANDOM_VENUE&&venue!==RANDOM_VENUE;
     if(fixed)r.selection=r.venue=venue;
     if(find){
       ws.side=r.variant===2?-1:crew(r);
-      ws.picking=r;ws.pickName=msg.name;ws.pickUntil=Date.now()+90000;
+      ws.picking=r;ws.pickName=ws.jam?'':msg.name;ws.pickUntil=Date.now()+90000;
       r.picks.add(ws);
       if(r.formBy)formMatch(r,true);else if(fixed)showCountdown(r);else pickInfo(ws);
       return
@@ -512,6 +521,12 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     try{if(!ws.jam)ws.player=accounts?.identify(req)}catch{return reject(ws,'Could not load your profile. Try again.')}
     ws.lastSeen=ws.started=Date.now();ws.window=0;ws.count=0;
     ws.on('error',()=>ws.terminate());
+    // New guests echo a one-use token on this socket. A reconnect already
+    // has a seat token, which resume() checks against the room and origin.
+    if(ws.jam){
+      ws.guestToken=randomBytes(24).toString('hex');
+      send(ws,{t:'guest',token:ws.guestToken})
+    }
     ws.on('pong',()=>{ws.lastSeen=Date.now();ws.rtt=Math.min(500,ws.lastSeen-ws.pingAt)});
     ws.on('message',(buf,binary)=>{
       if(binary||buf.length>4096)return;
@@ -520,6 +535,11 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       if(++ws.count>115)return;
       let o;try{o=JSON.parse(buf)}catch{return}
       if(!o||typeof o!=='object')return;
+      if(ws.jam&&!ws.picking&&!ws.match){
+        if(!ws.guestToken||buf.length>=600||now-ws.started>10000||!(o.t==='resume'||((o.t==='find'||o.t==='join')&&o.token===ws.guestToken)))
+          return reject(ws,'Guest session expired. Find another match.');
+        ws.guestToken=null
+      }
       const r=ws.match;
       if(ws.member&&!r){
         if(o.t==='leave'){depart(true);ws.close();return}
