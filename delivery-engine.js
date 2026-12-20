@@ -2643,7 +2643,7 @@ function claimRecord(m,r){
   }
   if(!who)return;
   m.loot.length=0;m.turn++;
-  m.holder=who;m.guard=knockoutGuard;m.drainIn=knockoutGrace;m.holdTime=0;
+  m.holder=who;who.holdBaseline=0;m.guard=knockoutGuard;m.drainIn=knockoutGrace;m.holdTime=0;
   m.drainTicks=0;resetHunt(m);
   if(who===P)FM.fx('discPickup')
 }
@@ -2659,7 +2659,7 @@ function knockoutStep(m,dt){
   if(v.dead){loseRecord(m,v);return}
   // Keep fractional seconds across pickups. A succession of very short
   // steals cannot score faster than one point per actual second in hand.
-  m.holdTime+=dt;v.best=Math.max(v.best,Math.floor(m.holdTime+1e-7));
+  m.holdTime+=dt;v.best=Math.max(v.best,Math.floor(m.holdTime-(v.holdBaseline||0)+1e-7));
   v.holdCredit=(v.holdCredit||0)+dt;
   if(v.holdCredit>=1-1e-7){
     v.holdCredit=Math.max(0,v.holdCredit-1);v.banked++;

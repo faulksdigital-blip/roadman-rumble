@@ -2,15 +2,14 @@
   "name": "roadman-rumble",
   "version": "1.0.0",
   "private": true,
-  "description": "Roadman Rumble · Recorded Delivery 4v4",
-  "main": "delivery-server.js",
-  "scripts": {
-    "start": "node delivery-server.js"
-  },
   "engines": {
     "node": ">=22.13.0"
   },
   "dependencies": {
-    "ws": "^8.18.0"
-  }
+    "ws": "8.23.2"
+  },
+  "scripts": {
+    "start": "node delivery-server.js"
+  },
+  "main": "delivery-server.js"
 }

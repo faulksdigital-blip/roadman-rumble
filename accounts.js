@@ -1,19 +1,64 @@
 'use strict';
-// One database for the single game server. No career or score writes from HTTP.
+// HTTP owns account and session management. Only the match server calls finish().
 const {randomBytes,createHash,scrypt,timingSafeEqual}=require('node:crypto');
 const derive=require('node:util').promisify(scrypt);
-const path=require('node:path'),fs=require('node:fs');
+const path=require('node:path'),fs=require('node:fs'),{isIP}=require('node:net');
 const age=30*86400;
-const digest=token=>createHash('sha256').update(token).digest('hex');
+const digest=value=>createHash('sha256').update(value).digest('hex');
 const hex=bytes=>randomBytes(bytes).toString('hex');
+const modes=['delivery','crossfade','knockout'];
+const methods=new Set(['login','register','logout','password','logout-others']);
+const local=/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
-function openAccounts(filename,secure=!!process.env.RENDER){
-  const {DatabaseSync}=require('node:sqlite');
-  const db=new DatabaseSync(filename);
+// Before changing an existing live schema, snapshot the committed database,
+// including changes still in its WAL. Never overwrite an existing backup.
+// A retry after interruption verifies the copy against the same source.
+function beforeHistory(db,filename){
+  if(filename===':memory:')return;
+  const table=db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?");
+  if(!table.get('players')||table.get('career_matches'))return;
+  const copy=filename+'.before-match-history.sqlite';
+  function verify(file){
+    if(!fs.lstatSync(file).isFile())throw Error('Invalid career backup');
+    db.prepare('ATTACH DATABASE ? AS snapshot').run(file);
+    try{
+      const check=db.prepare('PRAGMA snapshot.integrity_check').all();
+      if(check.length!==1||check[0].integrity_check!=='ok'||db.prepare('PRAGMA snapshot.foreign_key_check').get())
+        throw Error('Invalid career backup');
+      // An intact but stale snapshot must not pass this check.
+      for(const name of ['players','sessions']){
+        if(!table.get(name))continue;
+        for(const [a,b] of [['main','snapshot'],['snapshot','main']]){
+          if(db.prepare('SELECT * FROM '+a+'.'+name+' EXCEPT SELECT * FROM '+b+'.'+name+' LIMIT 1').get())
+            throw Error('Career backup differs from original');
+        }
+      }
+    }finally{db.exec('DETACH DATABASE snapshot')}
+  }
+  if(fs.existsSync(copy)){verify(copy);return}
+  const temp=copy+'.'+hex(8)+'.tmp';
+  fs.closeSync(fs.openSync(temp,'wx',0o600));
+  try{
+    db.prepare('VACUUM INTO ?').run(temp);
+    verify(temp);
+    // Some Windows sandboxes and mounted disks do not support hard links.
+    try{fs.linkSync(temp,copy)}
+    catch(error){
+      if(!['EPERM','EOPNOTSUPP','ENOSYS','ENOTSUP'].includes(error.code))throw error;
+      fs.copyFileSync(temp,copy,fs.constants.COPYFILE_EXCL);
+      const fd=fs.openSync(copy,'r+');
+      try{fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+      verify(copy)
+    }
+  }finally{fs.unlinkSync(temp)}
+}
+
+function migrate(db,filename){
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=250; PRAGMA synchronous=FULL;');
+  beforeHistory(db,filename);
   db.exec(`
     PRAGMA journal_mode=WAL;
-    PRAGMA foreign_keys=ON;
-    PRAGMA busy_timeout=250;
+    BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS players(
       id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE NOT NULL,
       salt TEXT NOT NULL, hash TEXT NOT NULL,
@@ -26,121 +71,283 @@ function openAccounts(filename,secure=!!process.env.RENDER){
       token TEXT PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id), expires INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX IF NOT EXISTS expiry ON sessions(expires);
+    CREATE INDEX IF NOT EXISTS player_sessions ON sessions(player,expires);
+    CREATE TABLE IF NOT EXISTS career_matches(
+      id INTEGER PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id),
+      matchKey TEXT, at INTEGER NOT NULL, mode TEXT NOT NULL, venue INTEGER, character INTEGER,
+      ranked INTEGER NOT NULL, win INTEGER NOT NULL, draw INTEGER NOT NULL, kos INTEGER NOT NULL,
+      downs INTEGER NOT NULL, assists INTEGER NOT NULL, records INTEGER NOT NULL, catches INTEGER NOT NULL,
+      best INTEGER NOT NULL, points INTEGER NOT NULL, UNIQUE(player,matchKey)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS career_recent ON career_matches(player,id DESC);
+    CREATE INDEX IF NOT EXISTS rank_wins ON players(publicWins DESC,name) WHERE publicMatches>0;
+    CREATE INDEX IF NOT EXISTS rank_kos ON players(publicKos DESC,name) WHERE publicMatches>0;
+    CREATE INDEX IF NOT EXISTS rank_records ON players(publicRecords DESC,name) WHERE publicMatches>0;
+    COMMIT;
   `);
-  const session=db.prepare('SELECT player AS id,name FROM sessions JOIN players ON player=id WHERE token=? AND expires>?');
+}
+
+function openAccounts(filename,secure=!!process.env.RENDER){
+  const sqlite=require('node:sqlite');
+  const Database=sqlite.Database||sqlite.DatabaseSync;
+  const db=new Database(filename);
+  try{
+    migrate(db,filename);
+    return service(db,secure)
+  }catch(error){db.close();throw error}
+}
+
+function service(db,secure){
+  const session=db.prepare('SELECT player AS id,name,expires FROM sessions JOIN players ON player=id WHERE token=? AND expires>?');
   const profile=db.prepare('SELECT name,matches,wins,kos,records,catches,best FROM players WHERE id=?');
   const lookup=db.prepare('SELECT id,salt,hash FROM players WHERE name=?');
   const register=db.prepare('INSERT OR IGNORE INTO players(name,salt,hash) VALUES(?,?,?)');
+  const change=db.prepare('UPDATE players SET salt=?,hash=? WHERE id=? AND hash=?');
+  const addSession=db.prepare('INSERT INTO sessions(token,player,expires) VALUES(?,?,?)');
+  const remove=db.prepare('DELETE FROM sessions WHERE token=?');
+  const revoke=db.prepare('DELETE FROM sessions WHERE player=? AND token<>? RETURNING token');
+  const purge=db.prepare('DELETE FROM sessions WHERE expires<=? RETURNING token');
   const save=db.prepare(`UPDATE players SET matches=matches+1,wins=wins+?,kos=kos+?,
     records=records+?,catches=catches+?,best=max(best,?),
     publicMatches=publicMatches+?,publicWins=publicWins+?,publicKos=publicKos+?,
     publicRecords=publicRecords+? WHERE id=?`);
+  const record=db.prepare(`INSERT INTO career_matches
+    (player,matchKey,at,mode,venue,character,ranked,win,draw,kos,downs,assists,records,catches,best,points)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(player,matchKey) DO NOTHING`);
+  const recent=db.prepare(`SELECT at,mode,venue,character,ranked,win,draw,kos,downs,assists,
+    records,catches,best,points FROM career_matches WHERE player=? ORDER BY id DESC LIMIT 20`);
+  // Legacy counters still include the rounds from before this log existed.
+  // Do not manufacture per-round results or missing old deaths and assists.
+  const stats=db.prepare(`SELECT count(*) AS trackedMatches,coalesce(sum(downs),0) AS downs,
+    coalesce(sum(assists),0) AS assists,coalesce(sum(points),0) AS points,coalesce(sum(draw),0) AS draws,
+    coalesce(max(best) FILTER(WHERE mode<>'knockout'),0) AS longest,
+    coalesce(max(best) FILTER(WHERE mode='knockout'),0) AS longestHold
+    FROM career_matches WHERE player=?`);
+  const rankedStats=db.prepare('SELECT publicMatches,publicWins FROM players WHERE id=?');
   const ranks=new Map();
   for(const [sort,col] of [['wins','publicWins'],['kos','publicKos'],['records','publicRecords']]){
-    db.exec('CREATE INDEX IF NOT EXISTS rank_'+sort+' ON players('+col+' DESC,name) WHERE publicMatches>0');
     ranks.set(sort,db.prepare('SELECT name,'+col+' AS value FROM players WHERE publicMatches>0 ORDER BY '+col+' DESC,name LIMIT 10'))
+  }
+  function transaction(write){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const result=write();
+      db.exec('COMMIT');
+      return result
+    }catch(error){db.exec('ROLLBACK');throw error}
   }
   const cookie=secure?'__Host-rr':'rr_local';
   function token(req){
     const value=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookie+'='));
-    return value?digest(value.slice(cookie.length+1)):''
-  }
-  function identify(req){
-    const key=token(req);
-    return key?session.get(key,Date.now()):null
+    const raw=value?.slice(cookie.length+1);
+    return raw&&/^[0-9a-f]{64}$/.test(raw)?digest(raw):''
   }
   function set(res,value){
     res.setHeader('Set-Cookie',cookie+'='+value+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+(value?age:0)+(secure?'; Secure':''))
   }
-  // Bound memory and CPU while the match simulation is running.
+  // Keep cookie hashes off the public player and scoreboard objects.
+  const identities=new WeakMap(),listeners=new Map();
+  function identify(req){
+    const key=token(req),row=key&&session.get(key,Date.now());
+    if(!row)return null;
+    const player={id:row.id,name:row.name};
+    identities.set(player,{key,expires:row.expires});
+    return player
+  }
+  function watch(player,disconnect){
+    const auth=identities.get(player);
+    if(!auth||!session.get(auth.key,Date.now())){disconnect();return ()=>{}}
+    const list=listeners.get(auth.key)||new Set();
+    list.add(disconnect);
+    listeners.set(auth.key,list);
+    // setTimeout cannot represent a full 30-day session on every runtime.
+    let timer;
+    function check(){
+      const remaining=auth.expires-Date.now();
+      if(remaining<=0){end(auth.key);return}
+      timer=setTimeout(check,Math.min(remaining,86400000)).unref()
+    }
+    check();
+    return ()=>{
+      clearTimeout(timer);
+      list.delete(disconnect);
+      if(!list.size)listeners.delete(auth.key)
+    }
+  }
+  function end(key){
+    const list=listeners.get(key);
+    listeners.delete(key);
+    if(list)for(const disconnect of list){
+      try{disconnect()}catch{ /* Transport already closed. */ }
+    }
+  }
+
+  // Bound the work shared with the simulation, including unknown accounts.
   const attempts=new Map();
   let working=0;
   function allowed(key,limit){
     const now=Date.now();
-    if(attempts.size>2048){
+    if(attempts.size>=2048){
       for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);
-      if(attempts.size>2048&&!attempts.has(key))return false
+      if(attempts.size>=2048&&!attempts.has(key))return false
     }
     const prev=attempts.get(key);
     if(!prev||prev.until<=now){attempts.set(key,{until:now+60000,count:1});return true}
     return ++prev.count<=limit
   }
+  function permitted(req){
+    const {host,origin}=req.headers;
+    return !!host&&(secure||local.test(host))&&origin===(secure?'https://':'http://')+host&&
+      req.headers['content-type']?.split(';')[0].trim().toLowerCase()==='application/json'
+  }
+  function client(req){
+    if(secure&&process.env.RENDER){
+      const first=req.headers['x-forwarded-for']?.split(',')[0].trim();
+      if(first&&isIP(first))return first
+    }
+    return req.socket.remoteAddress
+  }
+  // Match existing hashes byte for byte. New credentials stay readable by a
+  // rollback deployment. Never normalise or trim a supplied password.
+  const hash=(password,salt)=>derive(password,salt,64,{N:32768,r:8,p:3,maxmem:48*1024*1024});
+  const existingPassword=p=>typeof p==='string'&&p.length>=12&&p.length<=128;
+  const newPassword=p=>existingPassword(p)&&Array.from(p).length>=15&&p.isWellFormed();
+
   async function handle(req,res,route){
     res.setHeader('Content-Type','application/json');
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     const send=(code,obj)=>{res.statusCode=code;res.end(JSON.stringify(obj))};
     const fail=(code,error)=>send(code,{error});
+    const expired=()=>fail(401,'Sign in again to continue.');
     try{
       if(req.method==='GET'&&route==='me'){
         const player=identify(req);
         return send(200,{player:player?profile.get(player.id):null})
+      }
+      if(req.method==='GET'&&route==='history'){
+        const player=identify(req);
+        if(!player)return expired();
+        const {id}=player;
+        return send(200,{stats:{...rankedStats.get(id),...stats.get(id)},
+          matches:recent.all(id).map(row=>({...row,ranked:!!row.ranked,win:!!row.win,draw:!!row.draw}))})
       }
       if(req.method==='GET'&&route==='leaders'){
         const sort=new URL(req.url,'http://localhost').searchParams.get('sort')||'wins';
         const list=ranks.get(sort);
         return list?send(200,{leaders:list.all()}):fail(400,'Unknown leaderboard.')
       }
-      if(req.method!=='POST'||!['login','register','logout'].includes(route))return fail(404,'Unknown request.');
-      if((!secure&&!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host))||
-        req.headers.origin!==(secure?'https://':'http://')+req.headers.host||
-        req.headers['content-type']?.split(';')[0]!=='application/json')return fail(403,'Reload and try again.');
+      if(req.method!=='POST'||!methods.has(route))return fail(404,'Unknown request.');
+      if(!permitted(req))return fail(403,'Reload and try again.');
       const chunks=[];let length=0;
+      if(Number(req.headers['content-length'])>1536)return fail(413,'Request too long.');
       for await(const chunk of req){
         if((length+=chunk.length)>1536)return fail(413,'Request too long.');
         chunks.push(chunk)
       }
       let data;
       try{data=JSON.parse(Buffer.concat(chunks).toString())}catch{return fail(400,'Invalid request.')}
+      if(!data||typeof data!=='object'||Array.isArray(data))return fail(400,'Invalid request.');
+      const current=token(req);
       if(route==='logout'){
-        db.prepare('DELETE FROM sessions WHERE token=?').run(token(req));
+        if(current){remove.run(current);end(current)}
         set(res,'');return send(200,{player:null})
       }
-      const {name,password}=data||{};
-      if(typeof name!=='string'||!/^[A-Za-z0-9_]{3,14}$/.test(name))return fail(400,'Use 3–14 letters, numbers or underscores.');
-      if(typeof password!=='string'||password.length<12||password.length>128)return fail(400,'Use a password of 12–128 characters.');
-      const ip=secure?(req.headers['cf-connecting-ip']||req.socket.remoteAddress):req.socket.remoteAddress;
-      if(!allowed('ip:'+ip,18)||!allowed('name:'+name.toLowerCase(),8))return fail(429,'Try again in a minute.');
-      if(working>=2)return fail(503,'Server busy. Try again shortly.');
-      const existing=lookup.get(name),create=route==='register';
-      const salt=!create&&existing?existing.salt:hex(16);
-      let key;
-      working++;
-      try{key=await derive(password,salt,64,{N:32768,r:8,p:3,maxmem:48*1024*1024})}finally{working--}
-      let id;
-      if(create){
-        const record=register.run(name,salt,key.toString('hex'));
-        if(!record.changes)return fail(409,'Name taken. Try another.');
-        id=record.lastInsertRowid
-      }else{
-        if(!existing||!timingSafeEqual(Buffer.from(existing.hash,'hex'),key))return fail(401,'Check your name and password.');
-        id=existing.id
+      const changing=route==='password',create=route==='register';
+      const self=(changing||route==='logout-others')?identify(req):null;
+      if(route==='logout-others'){
+        if(!self)return expired();
+        const rows=revoke.all(self.id,current);
+        for(const {token:key} of rows)end(key);
+        return send(200,{player:profile.get(self.id),revoked:rows.length})
       }
-      const value=hex(32);
-      db.prepare('DELETE FROM sessions WHERE expires<=? OR token=?').run(Date.now(),token(req));
-      db.prepare('INSERT INTO sessions(token,player,expires) VALUES(?,?,?)').run(digest(value),id,Date.now()+age*1000);
+      if(changing&&!self)return expired();
+      const name=changing?self.name:data.name;
+      const password=changing?data.currentPassword:data.password;
+      if(typeof name!=='string'||!/^[A-Za-z0-9_]{3,14}$/.test(name))return fail(400,'Use 3–14 letters, numbers or underscores.');
+      if((create&&!newPassword(password))||(changing&&!newPassword(data.newPassword)))
+        return fail(400,'Use a password of 15–128 characters.');
+      if(!existingPassword(password))return fail(400,'Enter your current password.');
+      if(changing&&password===data.newPassword)return fail(400,'Choose a different password.');
+      if(!allowed('ip:'+client(req),18)||!allowed('name:'+name.toLowerCase(),8)){
+        res.setHeader('Retry-After','60');
+        return fail(429,'Try again in a minute.')
+      }
+      if(working>=2)return fail(503,'Server busy. Try again shortly.');
+      const existing=lookup.get(name);
+      let salt=create||!existing?hex(16):existing.salt,key;
+      working++;
+      try{
+        key=await hash(password,salt);
+        if(!create){
+          const stored=existing?Buffer.from(existing.hash,'hex'):Buffer.alloc(64);
+          if(stored.length!==key.length||!timingSafeEqual(stored,key)||!existing)
+            return fail(401,changing?'Check your current password.':'Check your name and password.');
+        }
+        if(changing){salt=hex(16);key=await hash(data.newPassword,salt)}
+      }finally{working--}
+      const value=hex(32),now=Date.now(),removed=[];
+      const id=transaction(()=>{
+        let uid;
+        if(create){
+          const result=register.run(name,salt,key.toString('hex'));
+          if(!result.changes)return null;
+          uid=result.lastInsertRowid
+        }else{
+          uid=existing.id;
+          // Do not reissue a login from credentials revoked during scrypt.
+          if(lookup.get(name)?.hash!==existing.hash)return null;
+          if(changing){
+            if(session.get(current,now)?.id!==uid)return null;
+            if(!change.run(salt,key.toString('hex'),uid,existing.hash).changes)return null;
+            removed.push(...revoke.all(uid,current))
+          }
+        }
+        removed.push(...purge.all(now));
+        if(current)remove.run(current);
+        addSession.run(digest(value),uid,now+age*1000);
+        return uid
+      });
+      if(id===null)return create?fail(409,'Name taken. Try another.'):expired();
+      if(current)end(current);
+      for(const row of removed)end(row.token);
       set(res,value);send(200,{player:profile.get(id)})
     }catch(err){
-      console.error('Account request failed',err.code);
+      console.error('Account request failed',err.code||'internal');
       if(!res.writableEnded)fail(503,'Account service unavailable.')
     }
   }
-  function finish(results,ranked){
+
+  function finish(results,ranked,context={}){
     if(!results.length)return;
-    db.exec('BEGIN IMMEDIATE');
-    try{
-      for(const {id,win,kos,records,catches} of results){
-        save.run(win,kos,records,catches,kos+3*records,+ranked,ranked?win:0,ranked?kos:0,ranked?records:0,id)
+    const mode=modes[context.variant??0];
+    if(!mode)throw RangeError('Invalid match variant');
+    const isPublic=!!ranked&&mode==='delivery',knockout=mode==='knockout';
+    const at=Date.now(),key=context.matchKey??null;
+    const value=n=>{
+      if(!Number.isSafeInteger(n)||n<0)throw RangeError('Invalid match count');
+      return n
+    };
+    transaction(()=>{
+      for(const result of results){
+        const {id,character=null}=result;
+        const win=+!!result.win,draw=+(!win&&!!result.draw);
+        const kos=value(result.kos),downs=value(result.downs??0),assists=value(result.assists??0);
+        const records=knockout?0:value(result.records),catches=knockout?0:value(result.catches);
+        const points=knockout?value(result.points??result.records):3*records+(mode==='delivery'?kos:0);
+        const best=value(Math.round(result.best??0));
+        const insert=record.run(id,key,at,mode,context.venue??null,character,+isPublic,win,draw,kos,
+          downs,assists,records,catches,best,points);
+        if(insert.changes)save.run(win,kos,records,catches,points,+isPublic,isPublic?win:0,isPublic?kos:0,isPublic?records:0,id)
       }
-      db.exec('COMMIT')
-    }catch(error){db.exec('ROLLBACK');throw error}
+    })
   }
-  return {handle,identify,finish,taken:name=>!!lookup.get(name),close:()=>db.close()}
+  return {handle,identify,watch,finish,taken:name=>!!lookup.get(name),close:()=>db.close()}
 }
 
 function accountsForServer(prefix=''){
   const hosted=!!process.env.RENDER;
-  // Never create an ephemeral production database when the mount is missing.
   const file=hosted?'/var/data/careers.sqlite':process.env.RR_DATABASE||
     (prefix?':memory:':path.join(__dirname,'.careers','careers.sqlite'));
   try{
@@ -150,7 +357,7 @@ function accountsForServer(prefix=''){
     if(hosted)console.log('Career storage ready on persistent disk');
     return accounts
   }catch(err){
-    console.error('Career storage unavailable. Guest play only.',err.message);
+    console.error('Career storage unavailable. Guest play only.',err.code||'storage');
     return null
   }
 }

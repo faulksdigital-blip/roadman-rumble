@@ -1,5 +1,12 @@
-# Roadman Rumble · Recorded Delivery
-This package contains the built game, its licensed assets, the shared game rules and the Node service.
+# Roadman Rumble
+
+This branch ships the Unreal WebGPU game and the smaller Classic client. Visit `/` for automatic graphics selection. Use `/unreal` or `/classic` to open an engine directly. The Settings screen saves your choice. Players on both engines share the same accounts, Quick Play queue and private lobbies.
+
+The server streams resources listed in `release.json` from the `files` folder. Preserve the cross-origin isolation headers, byte ranges and content encoding at the reverse proxy. The old `public` folder remains here for reference and is not a public file root. Keep all database files on the separate persistent volume.
+
+## Careers
+
+Sign-in is optional. An account tracks online match results including the character, map, win or loss, points and combat stats. Only public Recorded Delivery matches count for rankings. Guest play and Vs Bots are available without registration. The first upgrade checks a snapshot of existing account data before extending the database. Earlier totals carry over and per-match history starts with the upgrade. Players can change a password and end other sessions under Career → Account. No email is collected.
 
 ## Hosting
 
