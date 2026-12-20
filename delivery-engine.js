@@ -998,8 +998,9 @@ function movePulses(dt){
     const stop=ray(o.x,o.y,o.z,a,b,c,len,.06);o.life-=dt;
     o.x+=a*stop;o.y+=b*stop;o.z+=c*stop;
     if(stop<len){sparks(o.x,o.y,o.z,'red',6);o.life=0}
-    else if(!target.dead&&o.y>target.y-.08&&o.y<target.y+target.h+.08&&(o.x-target.x)**2+(o.z-target.z)**2<.305){
-      if(S.war)wardHit(target,o.owner,o.damage);else takeHit(o.owner,levels[prefs.level].dmg);
+    else if(!target.dead&&o.y>target.y-.08&&o.y<target.y+target.h+.08&&(o.x-target.x)**2+(o.z-target.z)**2<.305&&
+      (!S.war?.delivery||link(o.x,o.y,o.z,target.x,clamp(o.y,target.y+.08,target.y+target.h-.08),target.z))){
+      if(S.war)wardHit(target,o.owner,o.damage,false,o);else takeHit(o.owner,levels[prefs.level].dmg);
       o.life=0
     }
     if(o.life<=0){S.effects[i]=S.effects[S.effects.length-1];S.effects.pop()}
@@ -1049,7 +1050,7 @@ function playBeat(a,b){
     const dx=b.x+b.vx*lead+rnd(-drift,drift)-x,dz=b.z+b.vz*lead+rnd(-drift,drift)-z,
       dy=b.y+b.h*.6+rnd(-drift*.58,drift*.58)-y;
     const mag=speed/Math.max(.1,hyp(dx,dy,dz));
-    S.effects.push({x,y,z,vx:dx*mag,vy:dy*mag,vz:dz*mag,owner:a,target:b,life:1.32,damage:ambush+Math.round(mult*(a.shape?23:cart?a.heavy?11:6:dmg*(m.delivery?[.84,1,1.14][prefs.level]:m.rewind?.9:.67)))});
+    S.effects.push({x,y,z,vx:dx*mag,vy:dy*mag,vz:dz*mag,owner:a,target:b,life:1.32,damage:ambush+Math.round(mult*(a.shape?23:cart?a.heavy?11:6:dmg*(m.delivery?[.84,1,1][prefs.level]:m.rewind?.9:.67)))});
     soundLoc('enemy',a.x,a.z,a.shape?1.08:.81);return
   }
   const ty=b.y+(b.device?.55:b.shape?1.89:b.h*.6);
@@ -1067,6 +1068,28 @@ function playBeat(a,b){
 }
 function mixSight(a,b){
   return link(a.x,a.y+1.26,a.z,b.x,b.y+b.h*.61,b.z)
+}
+function courierFacing(a,b){
+  const x=b.x-a.x,z=b.z-a.z;
+  return (x*Math.sin(a.yaw)+z*Math.cos(a.yaw))/Math.max(.001,hyp(x,z))
+}
+// Resolve overlapping bot hits at impact, including a travelling pulse
+// arriving alongside a different bot's instant skill. A single attacker
+// never reduces its own follow-up. Each match owns its own eight slots.
+function courierBurst(m,v,a,damage){
+  if(!m.delivery||a===P||a.peer||!(v===P||v.peer))return damage;
+  const records=m.botPressure??=new WeakMap();
+  let hits=records.get(v);
+  if(!hits||hits.born!==v.born||hits.snap!==v.snap){
+    hits={born:v.born,snap:v.snap,at:Array(8).fill(-Infinity)};
+    records.set(v,hits)
+  }
+  let fraction=1;
+  for(const rival of m.bots){
+    if(rival!==a&&!rival.peer&&m.clock-hits.at[rival.id]<=.30000001)fraction*=.5
+  }
+  hits.at[a.id]=m.clock;
+  return Math.max(1,Math.round(damage*Math.max(.2,fraction)))
 }
 function mixTarget(a,m){
   const level=a.team>0&&!m.dedicated&&!m.ffa?1:prefs.level,e=m.echo,range=a.sniper?36+level*9:[23,16,14,24][a.role]+level*1.75;
@@ -1087,7 +1110,7 @@ function mixTarget(a,m){
       if(d-priority<cost||e.hp<60)best=e
     }
   }
-  if(a.target!==best){a.wind=0;a.engaged=a.flank=0;if(a.sniper)a.aim=0}
+  if(a.target!==best){a.wind=0;a.engaged=a.flank=0;a.sightReady=0;if(a.sniper)a.aim=0}
   a.target=best;a.think=rnd(.105,.21)*(level===2?.76:1)
 }
 function mixCombat(a,m,dt){
@@ -1095,13 +1118,27 @@ function mixCombat(a,m,dt){
   if(a.hitPause>0||m.ffa&&a.safe>0){a.wind=0;return}
   if(a.think<=0)mixTarget(a,m);
   const b=a.target;
-  if(!opponent(a,b)){a.wind=0;a.target=null;a.engaged=a.flank=0;return}
+  const runner=m.delivery&&b&&(b===P||b.peer);
+  if(!opponent(a,b)||runner&&!mixSight(a,b)){
+    a.wind=0;a.target=null;a.engaged=a.flank=0;a.sightReady=0;
+    if(a.sniper)a.aim=0;
+    return
+  }
+  // A live player can take over a bot without changing the target object.
+  if(runner&&(!a.sightReady||a.sightSnap!==b.snap)){
+    const facing=courierFacing(a,b);
+    a.sightReady=m.clock+(facing<0?.299:facing<.65?.232:.199);
+    a.sightSnap=b.snap;a.wind=0;a.engaged=0
+  }
   if(m.delivery&&botSkills(a,b,m,dt))return;
   if(a.cool>0)return;
   a.wind+=dt/(a.team===1&&!m.dedicated&&!m.ffa?(m.delivery&&prefs.level===0?.33:.24):[.34,.235,.166][prefs.level]);
   if(a.wind<1)return;
+  if(runner&&(m.clock<a.sightReady||b.safe>0||courierFacing(a,b)<.55)){
+    a.wind=1;return
+  }
   a.wind=0;
-  if(!mixSight(a,b)){a.think=0;a.target=null;return}
+  if(!runner&&!mixSight(a,b)){a.think=0;a.target=null;return}
   playBeat(a,b);
   if(a.team<0||m.dedicated||m.ffa)a.cool*=[1.14,.88,.8][prefs.level]
 }
@@ -2625,6 +2662,7 @@ function drainHolder(m,v){
     if(!v.dead)return;
     S.spawn=deliveryLife
   }else{
+    if(v.peer){v.harm+=Math.min(v.hp,damage);v.incoming=null}
     v.hp=Math.max(0,v.hp-damage);v.hit=1;v.attacker='Vinyl burn';
     if(v.hp>0)return;
     v.dead=true;v.deaths++;v.fall=0;v.respawn=v.peer?deliveryLife:3.6;
@@ -3022,7 +3060,7 @@ function botSkills(a,b,m,dt){
   // Cooldowns tick through stuns and throws, but casts require a sightline.
   if(a.action<=0&&a.dashTime<=0&&mixSight(a,b)){
     const angle=Math.atan2(b.x-a.x,b.z-a.z);
-    const power=a.botUltimate>=100&&!a.encore&&(a.role!==0||d<9);
+    const power=a.botUltimate>=100&&!a.encore&&(a.role!==0||d<9&&!(m.clock<a.sightReady));
     if(power){
       a.botUltimate=0;a.encore=acts[a.role].duration;
       a.safe=Math.max(a.safe,.37);a.charge=100;a.dashCD=0;
@@ -3153,13 +3191,20 @@ function spawn(a,initial){
   select(a);
   resetHero(p.x,p.z,m.ffa?p.yaw:Math.atan2(-p.x,0));
   Object.assign(a,{born:S.age,safe:m.ffa?2:initial?.9:1.92,hitPause:0,fall:0,respawn:0,vinyl:0,vinylThrow:0,
-    toss:null,mark:0,hit:0,fire:0,wind:0,aimAt:null,speed:0,reveal:0,credit:6,
+    toss:null,mark:0,hit:0,fire:0,wind:0,aimAt:null,speed:0,reveal:0,credit:6,incoming:null,harm:0,
     lastInput:tick,inbox:[],tunedUntil:0,taggers:{},snap:(a.snap||0)+1});
   restore(a)
 }
 function occupy(id,name,resume=false,_solo=false,newPlayer=false,sniper=false,character=sniper?(id<4?8:9):id){
   const a=players[id];
   m.plays?.delete(a);
+  if(m.botPressure){
+    m.botPressure.delete(a);
+    for(const v of m.actors){
+      const hits=m.botPressure.get(v);
+      if(hits)hits.at[id]=-Infinity
+    }
+  }
   a.peer=true;a.name=name;a.inbox=[];a.ack=a.received=0;a.credit=4;a.lastInput=tick;
   if(!resume){
     // Preserve the drafted character across disconnects and bot cover.
@@ -3236,9 +3281,19 @@ function damageRival(target,amount,crit,dx,dz,x,y,z,source){
 }
 function wardHit(v,a,amount,crit=false,origin=null,source=''){
   if(v.dead||v.safe>0||m.closed||m.buzzer||(m.ffa?v===a:v.team===a.team))return;
+  amount=courierBurst(m,v,a,amount);
   const n=Math.min(v.hp+(v===m.holder?m.guard:0),Math.max(1,Math.round(amount)));
   if(!a.peer)botHit(a,v,n,source);
-  v.attacker=a.name;v.hp-=m.ffa?absorbGuard(m,v,n):n;v.hit=1;v.mark=1.64;v.reveal=2;v.healTimer=3.26;
+  const loss=m.ffa?absorbGuard(m,v,n):n;
+  if(v.peer&&loss>0){
+    v.harm+=Math.min(v.hp,loss);
+    const emitter=source==='WIRELESS'?(a===P?S.radioBox:a.radioBox):
+      source==='RETURNED'?(a===P?S.barrier:a.barrier):null;
+    const from=emitter||a;
+    v.incoming=netRound(origin&&Number.isFinite(origin.vx)&&Number.isFinite(origin.vz)?
+      Math.atan2(-origin.vx,origin.vz):Math.atan2(from.x-v.x,v.z-from.z))
+  }
+  v.attacker=a.name;v.hp-=loss;v.hit=1;v.mark=1.64;v.reveal=2;v.healTimer=3.26;
   if(!m.ffa)(v.taggers??={})[a.id]=S.age;
   if(a.peer){
     if(!source||source==='BIG RIG')v.tunedUntil=S.age+2.6;
@@ -3354,7 +3409,11 @@ function snapshot(){
 function personal(id){
   const a=players[id];
   return {ack:a.ack,motion:packMotion(a),choices:a.choices,ult:netRound(a.ultimate),progress:netRound(a.progress),
-    assists:a.assists,attacker:a.attacker,throwing:a.toss?.seq||0,opening:m.opening}
+    assists:a.assists,attacker:a.attacker,incoming:a.incoming,harm:netRound(a.harm),
+    threats:!a.dead&&!(a.safe>0)&&players.reduce((bits,b)=>
+      !b.peer&&!b.dead&&!b.aimAt&&!b.roof&&!(b.cloak>0)&&b.target===a&&b.wind>.03&&(m.ffa||a.team!==b.team)&&mixSight(b,a)
+        ?bits|(1<<b.id):bits,0)||0,
+    throwing:a.toss?.seq||0,opening:m.opening}
 }
 // Leave a fresh Quick Play arrival time to select a character and play.
 // Protect match point in each mode without changing any scoring or clocks.
