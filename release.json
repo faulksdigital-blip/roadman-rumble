@@ -1,5 +1,5 @@
 {
- "revision": "20261221_000546_601",
+ "revision": "20261221_005951_605",
  "protocol": "8c734e81db63",
  "site": true,
  "files": {
@@ -54,23 +54,23 @@
    "type": "text/plain"
   },
   "/Palmer/Binaries/Wasm/Palmer-Wasm-Shipping.js": {
-   "id": "3be45f9b04a68bc0ff1522a90448ee5e728276b207d391acbb4480959bd9a31f",
+   "id": "d9051960fbfc2be2ad1244f45e23544a3722647b3aaa3fcc280ae4ca35bfd5b7",
    "br": true,
-   "bytes": 60835,
+   "bytes": 60840,
    "raw": 279395,
    "parts": [
-    "3be45f9b04a68bc0ff1522a90448ee5e728276b207d391acbb4480959bd9a31f-0"
+    "d9051960fbfc2be2ad1244f45e23544a3722647b3aaa3fcc280ae4ca35bfd5b7-0"
    ],
    "type": "application/javascript"
   },
   "/Palmer/Binaries/Wasm/Palmer-Wasm-Shipping.wasm": {
-   "id": "7ae8c9c15e3f1e3c9287df7c45407111ee051556a16f6c1ec68e7f002b7df7c3",
+   "id": "80a215d4cc5f5860e13b42a28ec92ad493dbe1e3239e8c459110fcbe30ddced3",
    "br": true,
-   "bytes": 33672388,
-   "raw": 146449889,
+   "bytes": 33818515,
+   "raw": 146460908,
    "parts": [
-    "7ae8c9c15e3f1e3c9287df7c45407111ee051556a16f6c1ec68e7f002b7df7c3-0",
-    "7ae8c9c15e3f1e3c9287df7c45407111ee051556a16f6c1ec68e7f002b7df7c3-1"
+    "80a215d4cc5f5860e13b42a28ec92ad493dbe1e3239e8c459110fcbe30ddced3-0",
+    "80a215d4cc5f5860e13b42a28ec92ad493dbe1e3239e8c459110fcbe30ddced3-1"
    ],
    "type": "application/wasm"
   },
@@ -95,37 +95,37 @@
    "type": "application/octet-stream"
   },
   "/Palmer/Content/Paks/Palmer-Wasm.pak": {
-   "id": "55b7c025d2aab0abf7db0136622d81a92a3af038b92db11bca219cfc5911ef2d",
+   "id": "27525c3fdbb2855b813d60eb093c340b1176c7695adb3faaed615bf5aca06884",
    "br": false,
-   "bytes": 72162212,
-   "raw": 72162212,
+   "bytes": 72162109,
+   "raw": 72162109,
    "parts": [
-    "55b7c025d2aab0abf7db0136622d81a92a3af038b92db11bca219cfc5911ef2d-0",
-    "55b7c025d2aab0abf7db0136622d81a92a3af038b92db11bca219cfc5911ef2d-1",
-    "55b7c025d2aab0abf7db0136622d81a92a3af038b92db11bca219cfc5911ef2d-2"
+    "27525c3fdbb2855b813d60eb093c340b1176c7695adb3faaed615bf5aca06884-0",
+    "27525c3fdbb2855b813d60eb093c340b1176c7695adb3faaed615bf5aca06884-1",
+    "27525c3fdbb2855b813d60eb093c340b1176c7695adb3faaed615bf5aca06884-2"
    ],
    "type": "application/octet-stream"
   },
   "/Palmer/Content/Paks/Palmer-Wasm.ucas": {
-   "id": "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29",
+   "id": "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9",
    "br": false,
-   "bytes": 121106928,
-   "raw": 121106928,
+   "bytes": 121970992,
+   "raw": 121970992,
    "parts": [
-    "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29-0",
-    "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29-1",
-    "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29-2",
-    "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29-3"
+    "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9-0",
+    "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9-1",
+    "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9-2",
+    "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9-3"
    ],
    "type": "application/octet-stream"
   },
   "/Palmer/Content/Paks/Palmer-Wasm.utoc": {
-   "id": "4753122ca4f9a5ebacd4e4b31155d3565c0e1f7e701d84b7222ae4176ab563a1",
+   "id": "cd9744275631878853aed4512481640b8690b86b4921949ed668eb66af1dadb1",
    "br": true,
-   "bytes": 86291,
-   "raw": 162235,
+   "bytes": 86468,
+   "raw": 162773,
    "parts": [
-    "4753122ca4f9a5ebacd4e4b31155d3565c0e1f7e701d84b7222ae4176ab563a1-0"
+    "cd9744275631878853aed4512481640b8690b86b4921949ed668eb66af1dadb1-0"
    ],
    "type": "application/octet-stream"
   },
@@ -150,12 +150,12 @@
    "type": "application/octet-stream"
   },
   "/Palmer/Content/ShaderArchive-Palmer-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode": {
-   "id": "ccef175712c2d50fbfddcb705540b0e1b9db91a3deb18957a058fcd0ebb91955",
+   "id": "be918187389202140fe3e994cbcf5080e2ecbb356ad8f1c42c09d55f99876b51",
    "br": true,
-   "bytes": 1046276,
-   "raw": 1845897,
+   "bytes": 1049925,
+   "raw": 1854148,
    "parts": [
-    "ccef175712c2d50fbfddcb705540b0e1b9db91a3deb18957a058fcd0ebb91955-0"
+    "be918187389202140fe3e994cbcf5080e2ecbb356ad8f1c42c09d55f99876b51-0"
    ],
    "type": "application/octet-stream"
   },
@@ -170,32 +170,32 @@
    "type": "application/octet-stream"
   },
   "/Palmer/Content/ShaderTypeInfo-Palmer-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo": {
-   "id": "1f17c11010749afde983fb2fde2e8cea20658e8379e8e8e259cee98ae101a13b",
+   "id": "0c5a4eb74c702f04ff7c8e7137ec43516968c2fffcec081b93527855e257896c",
    "br": true,
-   "bytes": 1050,
-   "raw": 7824,
+   "bytes": 1052,
+   "raw": 7848,
    "parts": [
-    "1f17c11010749afde983fb2fde2e8cea20658e8379e8e8e259cee98ae101a13b-0"
+    "0c5a4eb74c702f04ff7c8e7137ec43516968c2fffcec081b93527855e257896c-0"
    ],
    "type": "application/octet-stream"
   },
   "/Palmer/Content/WebGPUPrewarm-SF_WEBGPU_ES3_1.json": {
-   "id": "28df275c9097095caa8295e44b22c2f03b4c0173bf94c24eecd35d23a414768e",
+   "id": "51ff79e1d45cdbf85d856baafa2f927f085127a63de0d9e11972e233ccbd958e",
    "br": true,
-   "bytes": 42861,
-   "raw": 258706,
+   "bytes": 42229,
+   "raw": 254572,
    "parts": [
-    "28df275c9097095caa8295e44b22c2f03b4c0173bf94c24eecd35d23a414768e-0"
+    "51ff79e1d45cdbf85d856baafa2f927f085127a63de0d9e11972e233ccbd958e-0"
    ],
    "type": "application/json"
   },
   "/Palmer/Content/WebGPUPrewarm-SF_WEBGPU_ES3_1_DEFERRED.json": {
-   "id": "0bc19b3843f79d02f334b43a05ec2c701016bb18560f76695ba0d273210563cb",
+   "id": "19563004d758c47557b3e312fdc0a875745ec17e25184134d652a94095cdfb6b",
    "br": true,
-   "bytes": 41965,
-   "raw": 254773,
+   "bytes": 42575,
+   "raw": 258815,
    "parts": [
-    "0bc19b3843f79d02f334b43a05ec2c701016bb18560f76695ba0d273210563cb-0"
+    "19563004d758c47557b3e312fdc0a875745ec17e25184134d652a94095cdfb6b-0"
    ],
    "type": "application/json"
   },
@@ -220,12 +220,12 @@
    "type": "text/plain"
   },
   "/wasm-cache.json": {
-   "id": "afdaedca878e62eb23355cb1f7d1f6f0093f214b02da2ede886fbc9f65e51324",
+   "id": "8c7b54f8a7decfd293473282324eda04a4b53817117339e6036a84a5b4ab9606",
    "br": true,
-   "bytes": 865,
+   "bytes": 873,
    "raw": 2510,
    "parts": [
-    "afdaedca878e62eb23355cb1f7d1f6f0093f214b02da2ede886fbc9f65e51324-0"
+    "8c7b54f8a7decfd293473282324eda04a4b53817117339e6036a84a5b4ab9606-0"
    ],
    "type": "application/json"
   },
@@ -280,12 +280,12 @@
    "type": "application/javascript"
   },
   "/wasm-manifest.json": {
-   "id": "49dcf646923dfc4414b511954d19be808bf3d88c9ed8da366cdfcfc61e3168f9",
+   "id": "cbd714f25d118548d278aa5dfcc964855378cddc8f675f51ebeeb2bb50fd2c87",
    "br": true,
-   "bytes": 778,
+   "bytes": 789,
    "raw": 3035,
    "parts": [
-    "49dcf646923dfc4414b511954d19be808bf3d88c9ed8da366cdfcfc61e3168f9-0"
+    "cbd714f25d118548d278aa5dfcc964855378cddc8f675f51ebeeb2bb50fd2c87-0"
    ],
    "type": "application/json"
   },
@@ -1350,12 +1350,12 @@
    "type": "text/html; charset=utf-8"
   },
   "/game.html": {
-   "id": "0d231455ad17914d699db382461de4d7a556efdab9aec84b1dd7e7bdeccf7cbf",
+   "id": "dc6507c200ac8d4aaf8730bf6b741c81363c9ff72e8d4259609ef1d51b99bfdb",
    "br": true,
-   "bytes": 1264929,
-   "raw": 2289769,
+   "bytes": 1266976,
+   "raw": 2295494,
    "parts": [
-    "0d231455ad17914d699db382461de4d7a556efdab9aec84b1dd7e7bdeccf7cbf-0"
+    "dc6507c200ac8d4aaf8730bf6b741c81363c9ff72e8d4259609ef1d51b99bfdb-0"
    ],
    "type": "text/html; charset=utf-8"
   },
