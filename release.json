@@ -1,5 +1,5 @@
 {
- "revision": "20261221_005951_605",
+ "revision": "20261221_144622_267",
  "protocol": "8c734e81db63",
  "site": true,
  "files": {
@@ -54,23 +54,23 @@
    "type": "text/plain"
   },
   "/Palmer/Binaries/Wasm/Palmer-Wasm-Shipping.js": {
-   "id": "d9051960fbfc2be2ad1244f45e23544a3722647b3aaa3fcc280ae4ca35bfd5b7",
+   "id": "78c49685c02e22a7fa737cfc968393d75bc4e1a23aaca054698f5ff751c998b3",
    "br": true,
-   "bytes": 60840,
-   "raw": 279395,
+   "bytes": 64965,
+   "raw": 288363,
    "parts": [
-    "d9051960fbfc2be2ad1244f45e23544a3722647b3aaa3fcc280ae4ca35bfd5b7-0"
+    "78c49685c02e22a7fa737cfc968393d75bc4e1a23aaca054698f5ff751c998b3-0"
    ],
    "type": "application/javascript"
   },
   "/Palmer/Binaries/Wasm/Palmer-Wasm-Shipping.wasm": {
-   "id": "80a215d4cc5f5860e13b42a28ec92ad493dbe1e3239e8c459110fcbe30ddced3",
+   "id": "df195e6ddf9dd57a47ecd6a016db3ecf8cace3d6ddd72f811bc86cb6f81c2b58",
    "br": true,
-   "bytes": 33818515,
-   "raw": 146460908,
+   "bytes": 33842613,
+   "raw": 146489851,
    "parts": [
-    "80a215d4cc5f5860e13b42a28ec92ad493dbe1e3239e8c459110fcbe30ddced3-0",
-    "80a215d4cc5f5860e13b42a28ec92ad493dbe1e3239e8c459110fcbe30ddced3-1"
+    "df195e6ddf9dd57a47ecd6a016db3ecf8cace3d6ddd72f811bc86cb6f81c2b58-0",
+    "df195e6ddf9dd57a47ecd6a016db3ecf8cace3d6ddd72f811bc86cb6f81c2b58-1"
    ],
    "type": "application/wasm"
   },
@@ -95,37 +95,37 @@
    "type": "application/octet-stream"
   },
   "/Palmer/Content/Paks/Palmer-Wasm.pak": {
-   "id": "27525c3fdbb2855b813d60eb093c340b1176c7695adb3faaed615bf5aca06884",
+   "id": "bb3c3a84a1f3e051a29c634c0a03a144527f33b6b3bde8d87e452a7354cd0000",
    "br": false,
-   "bytes": 72162109,
-   "raw": 72162109,
+   "bytes": 72162119,
+   "raw": 72162119,
    "parts": [
-    "27525c3fdbb2855b813d60eb093c340b1176c7695adb3faaed615bf5aca06884-0",
-    "27525c3fdbb2855b813d60eb093c340b1176c7695adb3faaed615bf5aca06884-1",
-    "27525c3fdbb2855b813d60eb093c340b1176c7695adb3faaed615bf5aca06884-2"
+    "bb3c3a84a1f3e051a29c634c0a03a144527f33b6b3bde8d87e452a7354cd0000-0",
+    "bb3c3a84a1f3e051a29c634c0a03a144527f33b6b3bde8d87e452a7354cd0000-1",
+    "bb3c3a84a1f3e051a29c634c0a03a144527f33b6b3bde8d87e452a7354cd0000-2"
    ],
    "type": "application/octet-stream"
   },
   "/Palmer/Content/Paks/Palmer-Wasm.ucas": {
-   "id": "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9",
+   "id": "087d200056c2e8fcd69158307d3f15140f8bdd09344cef95ca36333934b44ea8",
    "br": false,
-   "bytes": 121970992,
-   "raw": 121970992,
+   "bytes": 121972288,
+   "raw": 121972288,
    "parts": [
-    "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9-0",
-    "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9-1",
-    "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9-2",
-    "2615c138f7f17e6ad3a580de03fce32b9f86573ee9c529bf723a880fde3ba6f9-3"
+    "087d200056c2e8fcd69158307d3f15140f8bdd09344cef95ca36333934b44ea8-0",
+    "087d200056c2e8fcd69158307d3f15140f8bdd09344cef95ca36333934b44ea8-1",
+    "087d200056c2e8fcd69158307d3f15140f8bdd09344cef95ca36333934b44ea8-2",
+    "087d200056c2e8fcd69158307d3f15140f8bdd09344cef95ca36333934b44ea8-3"
    ],
    "type": "application/octet-stream"
   },
   "/Palmer/Content/Paks/Palmer-Wasm.utoc": {
-   "id": "cd9744275631878853aed4512481640b8690b86b4921949ed668eb66af1dadb1",
+   "id": "9e308efa249ed42065d795409bb45e694ee539d4658d3df99a279c7805c84bee",
    "br": true,
-   "bytes": 86468,
-   "raw": 162773,
+   "bytes": 86260,
+   "raw": 161903,
    "parts": [
-    "cd9744275631878853aed4512481640b8690b86b4921949ed668eb66af1dadb1-0"
+    "9e308efa249ed42065d795409bb45e694ee539d4658d3df99a279c7805c84bee-0"
    ],
    "type": "application/octet-stream"
   },
@@ -150,12 +150,12 @@
    "type": "application/octet-stream"
   },
   "/Palmer/Content/ShaderArchive-Palmer-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode": {
-   "id": "be918187389202140fe3e994cbcf5080e2ecbb356ad8f1c42c09d55f99876b51",
+   "id": "bb67cf7a5e43d912b5a2c331fc1f5b180973cc22d6cd99b41c740dc0db5d59ed",
    "br": true,
-   "bytes": 1049925,
-   "raw": 1854148,
+   "bytes": 1053063,
+   "raw": 1856054,
    "parts": [
-    "be918187389202140fe3e994cbcf5080e2ecbb356ad8f1c42c09d55f99876b51-0"
+    "bb67cf7a5e43d912b5a2c331fc1f5b180973cc22d6cd99b41c740dc0db5d59ed-0"
    ],
    "type": "application/octet-stream"
   },
@@ -170,32 +170,32 @@
    "type": "application/octet-stream"
   },
   "/Palmer/Content/ShaderTypeInfo-Palmer-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo": {
-   "id": "0c5a4eb74c702f04ff7c8e7137ec43516968c2fffcec081b93527855e257896c",
+   "id": "f144f89d6146567acefb8e7969c7880d2558cf63a11f4083e8e602f1d206c1a0",
    "br": true,
-   "bytes": 1052,
+   "bytes": 1051,
    "raw": 7848,
    "parts": [
-    "0c5a4eb74c702f04ff7c8e7137ec43516968c2fffcec081b93527855e257896c-0"
+    "f144f89d6146567acefb8e7969c7880d2558cf63a11f4083e8e602f1d206c1a0-0"
    ],
    "type": "application/octet-stream"
   },
   "/Palmer/Content/WebGPUPrewarm-SF_WEBGPU_ES3_1.json": {
-   "id": "51ff79e1d45cdbf85d856baafa2f927f085127a63de0d9e11972e233ccbd958e",
+   "id": "b7cb1bb3754e2060d120ab864ef46aeb2ac0b11e889063f17722dac9501e61ec",
    "br": true,
-   "bytes": 42229,
-   "raw": 254572,
+   "bytes": 43240,
+   "raw": 257527,
    "parts": [
-    "51ff79e1d45cdbf85d856baafa2f927f085127a63de0d9e11972e233ccbd958e-0"
+    "b7cb1bb3754e2060d120ab864ef46aeb2ac0b11e889063f17722dac9501e61ec-0"
    ],
    "type": "application/json"
   },
   "/Palmer/Content/WebGPUPrewarm-SF_WEBGPU_ES3_1_DEFERRED.json": {
-   "id": "19563004d758c47557b3e312fdc0a875745ec17e25184134d652a94095cdfb6b",
+   "id": "04afaccc82e914146bf04b6f5d2af8d9c0ca9c76b5adfd3a8ed2711005708935",
    "br": true,
-   "bytes": 42575,
-   "raw": 258815,
+   "bytes": 43584,
+   "raw": 261771,
    "parts": [
-    "19563004d758c47557b3e312fdc0a875745ec17e25184134d652a94095cdfb6b-0"
+    "04afaccc82e914146bf04b6f5d2af8d9c0ca9c76b5adfd3a8ed2711005708935-0"
    ],
    "type": "application/json"
   },
@@ -220,12 +220,12 @@
    "type": "text/plain"
   },
   "/wasm-cache.json": {
-   "id": "8c7b54f8a7decfd293473282324eda04a4b53817117339e6036a84a5b4ab9606",
+   "id": "f9055cf9f8075a9454159169b2f3593c3cada49aab11b193fecd99dd57583341",
    "br": true,
-   "bytes": 873,
-   "raw": 2510,
+   "bytes": 877,
+   "raw": 2682,
    "parts": [
-    "8c7b54f8a7decfd293473282324eda04a4b53817117339e6036a84a5b4ab9606-0"
+    "f9055cf9f8075a9454159169b2f3593c3cada49aab11b193fecd99dd57583341-0"
    ],
    "type": "application/json"
   },
@@ -280,12 +280,12 @@
    "type": "application/javascript"
   },
   "/wasm-manifest.json": {
-   "id": "cbd714f25d118548d278aa5dfcc964855378cddc8f675f51ebeeb2bb50fd2c87",
+   "id": "f7d234a39e7e2b03cb948fe412550ee13b90105c8e8c2ccfa25a98f250af3b31",
    "br": true,
-   "bytes": 789,
+   "bytes": 787,
    "raw": 3035,
    "parts": [
-    "cbd714f25d118548d278aa5dfcc964855378cddc8f675f51ebeeb2bb50fd2c87-0"
+    "f7d234a39e7e2b03cb948fe412550ee13b90105c8e8c2ccfa25a98f250af3b31-0"
    ],
    "type": "application/json"
   },
@@ -1350,12 +1350,12 @@
    "type": "text/html; charset=utf-8"
   },
   "/game.html": {
-   "id": "fcd4a5f5b9c3cf6f4b9649cb764bad35c7e7494de4cc61cca5ddb4ad776d29b9",
+   "id": "5b595681a57c00e2201b1c30ea1f4f54a08e1f6d71f8e91b47010cdeddc3c0f3",
    "br": true,
-   "bytes": 1267457,
-   "raw": 2297158,
+   "bytes": 1269245,
+   "raw": 2303050,
    "parts": [
-    "fcd4a5f5b9c3cf6f4b9649cb764bad35c7e7494de4cc61cca5ddb4ad776d29b9-0"
+    "5b595681a57c00e2201b1c30ea1f4f54a08e1f6d71f8e91b47010cdeddc3c0f3-0"
    ],
    "type": "text/html; charset=utf-8"
   },
@@ -1369,5 +1369,671 @@
    ],
    "type": "text/html; charset=utf-8"
   }
+ },
+ "streetData": {
+  "e6acce1d0af14301460a089614643d0e982b7eca805295028a57602e3c2e9057": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    0,
+    2097152
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    71303168,
+    858951
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    0,
+    65536
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    121634816,
+    65536
+   ]
+  ],
+  "f6152e6f623342d0a24b241b1c00c368bad40e489e3eacfd4ceb174f732f85a3": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    121700352,
+    271936
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    8388608,
+    1048576
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    4194304,
+    1048576
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    7340032,
+    720896
+   ]
+  ],
+  "af4408b197abf71e84d48a1b613e1873db51d259a6668ecf043a90e4d86ba2da": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    8060928,
+    327680
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    2097152,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    3670016,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    6029312,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    23330816,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    38273024,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    29097984,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    30932992,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    3932160,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    24641536,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    37748736,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    6815744,
+    196608
+   ]
+  ],
+  "a40cc4695478b8f960674be047f2b38eb2f376547d9bb090c6b76c2f3872bb1f": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    7012352,
+    65536
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    27000832,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    24379392,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    5767168,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    23592960,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    24117248,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    13631488,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    20447232,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    13893632,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    32505856,
+    524288
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    34865152,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    28835840,
+    196608
+   ]
+  ],
+  "6fc66ed1829dbd998e53a3bab015ac27e436ad3472f2b202f597fd8d615716cd": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    29032448,
+    65536
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    36438016,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    38535168,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    11534336,
+    2555904
+   ]
+  ],
+  "24187d2b93cfb843def2db731831945bd0670d139278ff6e617affe2c56ae64c": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    14090240,
+    3145728
+   ]
+  ],
+  "9df7b43f30d29eeda21f872bdf276ed95f4653d1e17ce0a6d029b3b2c344540e": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    17235968,
+    3145728
+   ]
+  ],
+  "7bff863d2131b4d5c21e002e1f4820bcd457a7da4c34f56ceadff0a536a1aaeb": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    20381696,
+    3145728
+   ]
+  ],
+  "ccbd6d9129eaedaa8a983a747ccdd867d080a0ffd078b303d3fa5fd8a1d9eeaf": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    23527424,
+    3145728
+   ]
+  ],
+  "eac67025efc37c47dbc4947f00123c40b2a4dfce1a57b019950cbe6830b4c112": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    26673152,
+    589824
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    10747904,
+    786432
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    19660800,
+    786432
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    16515072,
+    983040
+   ]
+  ],
+  "8b56c81337e84c33bac351697d64f2740f99b111d5d64fcdbe9e130961b2e08e": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    17498112,
+    2162688
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    14155776,
+    983040
+   ]
+  ],
+  "2927298ffcebbd0a9dd91d0ab8df1c73ff9b55764485c13eefb277c34e4ddb44": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    15138816,
+    1376256
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    40108032,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    38010880,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    20709376,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    8388608,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    27262976,
+    720896
+   ]
+  ],
+  "c1a1be99d819d5b5fd0b05d07a2b6d5e7ed60cb91d068696fc658871e0f770a4": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    27983872,
+    3145728
+   ]
+  ],
+  "eb43dfa24aa27fcfabbf1d2d81a342ef9d00679212518fcaa7b50d9d001d1e9c": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    31129600,
+    327680
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    9437184,
+    2097152
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    24903680,
+    720896
+   ]
+  ],
+  "509acd668a5fceb3e2440c9796c272b2509f5fc85a52f495514a60dd4322a528": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    25624576,
+    1376256
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    32243712,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    31457280,
+    1507328
+   ]
+  ],
+  "a2e8513de00325da42619fad614aaa9d3ddfd13b6a20eb4a9d3bfceb01336ba4": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.pak",
+    32964608,
+    2686976
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    35127296,
+    458752
+   ]
+  ],
+  "3b0c26f734f7c31421c134d95129d06a623c3b8833705f1f09a8c567f5196eb6": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    35586048,
+    851968
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    36700160,
+    1048576
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    7077888,
+    1245184
+   ]
+  ],
+  "70f921b59afb8704d2b1e8d33bd02cfc9da469dfdc160466a60f0efa13c6e84f": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    8323072,
+    65536
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    38797312,
+    1310720
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    29360128,
+    1572864
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    27262976,
+    196608
+   ]
+  ],
+  "eca82742e06ec3e5515b08cb66fba65302f0fb6bbf6ec76d3f7439c53806a752": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    27459584,
+    1114112
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    4718592,
+    1048576
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    69206016,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    81264640,
+    720896
+   ]
+  ],
+  "9dd316e21a78d216fee8548cad2affa1c6d4e24ebc04c4be4f3786ece0e94837": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    81985536,
+    327680
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    90701824,
+    524288
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    103546880,
+    524288
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    31195136,
+    1048576
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    44040192,
+    720896
+   ]
+  ],
+  "03731a596aabf8f5006f5cd479effa9a3028d1b6f256f5c166b87778b3ef5eae": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    44761088,
+    3145728
+   ]
+  ],
+  "8209e53b9889c8b6c169022c847094fcc57652dba93127ea1de735b0da4828e2": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    47906816,
+    589824
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    49020928,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    50069504,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    50593792,
+    1835008
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    33816576,
+    196608
+   ]
+  ],
+  "57977ca28e0d27adc89aa2427689ed9599b9a8fccda5369541b767c7d8c5a153": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    34013184,
+    851968
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    52428800,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    54525952,
+    1048576
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    56098816,
+    524288
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    58720256,
+    458752
+   ]
+  ],
+  "ba9a5b6c3b863af832a8ab0f0f3a009cbb26344c6c62baf2c45bf592504490e9": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    59179008,
+    65536
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    59506688,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    60555264,
+    524288
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    61865984,
+    1048576
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    63176704,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    63700992,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    64225280,
+    720896
+   ]
+  ],
+  "b117785851a1bd4263d8925265b1ddf6f391c64c1176faa4692a3654d25fc977": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    64946176,
+    1638400
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    2359296,
+    1310720
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    66584576,
+    196608
+   ]
+  ],
+  "164b666aecdc3f156a7c250d084f2f4a9fd3ca0faecac5942ccb77a253f943e1": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    66781184,
+    65536
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    73924608,
+    3080192
+   ]
+  ],
+  "b75fc43321f6b5abcffa32c6f499e5f23623fb9a319d81e07e4af836eed1a133": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    77004800,
+    2949120
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    82313216,
+    196608
+   ]
+  ],
+  "257673c04a51d519a200595e0b7a065c25949d88253531ab0503475597847ac2": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    82509824,
+    1376256
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    86769664,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    89128960,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    95420416,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    96206848,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    97779712,
+    720896
+   ]
+  ],
+  "a817c278ea05e7484b46fdcdec8a63207670148edcf6a1fa8debf4b2bc11f521": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    98500608,
+    3145728
+   ]
+  ],
+  "93e1e7624dd71405f8125ea136627af4b270442e4f81bf03025f39d84513408f": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    101646336,
+    327680
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    103022592,
+    524288
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    108003328,
+    786432
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    109576192,
+    786432
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    115867648,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    119537664,
+    458752
+   ]
+  ],
+  "2ec6191d0f8591a9b14929f54d5c3efc69b6ddbe8e1ded2a73e21305cc3e082c": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    119996416,
+    1638400
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    80740352,
+    524288
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    93847552,
+    262144
+   ],
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    104333312,
+    720896
+   ]
+  ],
+  "50b651542895bbcda0f487f167c4991eee0b6613a1a73768fa77b5fe8daafba1": [
+   [
+    "/Palmer/Content/Paks/Palmer-Wasm.ucas",
+    105054208,
+    1900544
+   ]
+  ]
  }
 }

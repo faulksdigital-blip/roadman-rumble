@@ -16,9 +16,29 @@ const bind=process.env.RENDER==='true'?'0.0.0.0':'127.0.0.1';
 for(const entry of files.values()){
   entry.parts=entry.parts.map(part=>{
     const file=path.join(__dirname,'files',part);
-    return {file,length:fs.statSync(file).size}
+    return {file,length:fs.statSync(file).size,offset:0}
   });
   if(entry.parts.reduce((acc,item)=>acc+item.length,0)!==entry.bytes)throw Error('Incomplete playtest upload.');
+}
+// Fixed, public game slices only. Request paths never name files on disk.
+for(const [id,runs] of Object.entries(release.streetData||{})){
+  if(!/^[a-f0-9]{64}$/.test(id))throw Error('Invalid street data id');
+  const parts=[];
+  let bytes=0;
+  for(const [key,start,count] of runs){
+    const item=files.get(key);
+    if(!item||item.br||!/^\/Palmer\/Content\/Paks\/Palmer-Wasm\.(pak|ucas)$/.test(key)||
+       !Number.isSafeInteger(start)||!Number.isSafeInteger(count)||start<0||count<1||start+count>item.raw)
+      throw Error('Invalid archive extent');
+    let pos=0;
+    for(const part of item.parts){
+      const first=Math.max(start-pos,0),end=Math.min(part.length,start+count-pos);
+      if(end>first)parts.push({file:part.file,offset:first,length:end-first});
+      pos+=part.length
+    }
+    bytes+=count
+  }
+  files.set('/street-data/'+id,{id,parts,raw:bytes,bytes,type:'application/octet-stream',immutable:true})
 }
 const accounts=career?.accountsForServer('');
 const routes=new Map([['/','/start.html'],['/unreal','/index.html'],['/classic','/classic.html'],['/postcode.html','/classic.html']]);
@@ -51,7 +71,7 @@ const server=http.createServer(async(req,res)=>{
   const tag='"'+f.id+(br?'-br':'')+'"';
   res.setHeader('ETag',tag);
   res.setHeader('Cache-Control',f.type.startsWith('text/html')?'no-store':
-    /^\/assets\/rr-[a-f0-9]{16}\./.test(route)?'public,max-age=31536000,immutable':'public,max-age=0,must-revalidate,no-transform');
+    f.immutable||/^\/assets\/rr-[a-f0-9]{16}\./.test(route)?'public,max-age=31536000,immutable':'public,max-age=0,must-revalidate,no-transform');
   if(!range && req.headers['if-none-match']===tag)return stop(304);
   if(br)res.setHeader('Content-Encoding','br');
   let start=0,end=(br?f.bytes:f.raw)-1;
@@ -72,7 +92,7 @@ const server=http.createServer(async(req,res)=>{
     for(const part of f.parts){
       const first=decode?0:Math.max(0,start-pos);
       const last=decode?part.length-1:Math.min(part.length-1,end-pos);
-      if(first<=last) yield* fs.createReadStream(part.file,{start:first,end:last});
+      if(first<=last) yield* fs.createReadStream(part.file,{start:first+part.offset,end:last+part.offset});
       pos+=part.length;
       if(!decode && pos>end)break;
     }
