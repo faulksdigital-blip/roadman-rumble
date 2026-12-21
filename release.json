@@ -1,5 +1,5 @@
 {
- "revision": "20261220_214330_440",
+ "revision": "20261221_000546_601",
  "protocol": "8c734e81db63",
  "site": true,
  "files": {
@@ -64,13 +64,13 @@
    "type": "application/javascript"
   },
   "/Palmer/Binaries/Wasm/Palmer-Wasm-Shipping.wasm": {
-   "id": "1cb19740e571662f660aea06a68a0ede45350631197554718ee38573aeb3f17f",
+   "id": "7ae8c9c15e3f1e3c9287df7c45407111ee051556a16f6c1ec68e7f002b7df7c3",
    "br": true,
-   "bytes": 33787307,
-   "raw": 146448212,
+   "bytes": 33672388,
+   "raw": 146449889,
    "parts": [
-    "1cb19740e571662f660aea06a68a0ede45350631197554718ee38573aeb3f17f-0",
-    "1cb19740e571662f660aea06a68a0ede45350631197554718ee38573aeb3f17f-1"
+    "7ae8c9c15e3f1e3c9287df7c45407111ee051556a16f6c1ec68e7f002b7df7c3-0",
+    "7ae8c9c15e3f1e3c9287df7c45407111ee051556a16f6c1ec68e7f002b7df7c3-1"
    ],
    "type": "application/wasm"
   },
@@ -107,25 +107,25 @@
    "type": "application/octet-stream"
   },
   "/Palmer/Content/Paks/Palmer-Wasm.ucas": {
-   "id": "505dc07aea96f04f19302dac77dcf25a4be676ab8c31d5b77eb190854ddd11cd",
+   "id": "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29",
    "br": false,
    "bytes": 121106928,
    "raw": 121106928,
    "parts": [
-    "505dc07aea96f04f19302dac77dcf25a4be676ab8c31d5b77eb190854ddd11cd-0",
-    "505dc07aea96f04f19302dac77dcf25a4be676ab8c31d5b77eb190854ddd11cd-1",
-    "505dc07aea96f04f19302dac77dcf25a4be676ab8c31d5b77eb190854ddd11cd-2",
-    "505dc07aea96f04f19302dac77dcf25a4be676ab8c31d5b77eb190854ddd11cd-3"
+    "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29-0",
+    "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29-1",
+    "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29-2",
+    "1c30b22c16403ee10386b0aebeb8f18c276605a9ed970bf93c34efa2b2cb4f29-3"
    ],
    "type": "application/octet-stream"
   },
   "/Palmer/Content/Paks/Palmer-Wasm.utoc": {
-   "id": "49a0ea4574cfaa39c2669f505bb7fc74100c397fb7786b1aed6169a0593c0153",
+   "id": "4753122ca4f9a5ebacd4e4b31155d3565c0e1f7e701d84b7222ae4176ab563a1",
    "br": true,
-   "bytes": 86300,
+   "bytes": 86291,
    "raw": 162235,
    "parts": [
-    "49a0ea4574cfaa39c2669f505bb7fc74100c397fb7786b1aed6169a0593c0153-0"
+    "4753122ca4f9a5ebacd4e4b31155d3565c0e1f7e701d84b7222ae4176ab563a1-0"
    ],
    "type": "application/octet-stream"
   },
@@ -179,6 +179,26 @@
    ],
    "type": "application/octet-stream"
   },
+  "/Palmer/Content/WebGPUPrewarm-SF_WEBGPU_ES3_1.json": {
+   "id": "28df275c9097095caa8295e44b22c2f03b4c0173bf94c24eecd35d23a414768e",
+   "br": true,
+   "bytes": 42861,
+   "raw": 258706,
+   "parts": [
+    "28df275c9097095caa8295e44b22c2f03b4c0173bf94c24eecd35d23a414768e-0"
+   ],
+   "type": "application/json"
+  },
+  "/Palmer/Content/WebGPUPrewarm-SF_WEBGPU_ES3_1_DEFERRED.json": {
+   "id": "0bc19b3843f79d02f334b43a05ec2c701016bb18560f76695ba0d273210563cb",
+   "br": true,
+   "bytes": 41965,
+   "raw": 254773,
+   "parts": [
+    "0bc19b3843f79d02f334b43a05ec2c701016bb18560f76695ba0d273210563cb-0"
+   ],
+   "type": "application/json"
+  },
   "/sw.js": {
    "id": "492dccd30f714a6c8f6d4ae5fd9bcd3a130729cb1480e135c11ddb5ee819d1ca",
    "br": true,
@@ -200,12 +220,12 @@
    "type": "text/plain"
   },
   "/wasm-cache.json": {
-   "id": "05197fe21ca851553d68197a29b5e5c7003aed3c812f2f1175500d611ed835f3",
+   "id": "afdaedca878e62eb23355cb1f7d1f6f0093f214b02da2ede886fbc9f65e51324",
    "br": true,
-   "bytes": 784,
-   "raw": 2219,
+   "bytes": 865,
+   "raw": 2510,
    "parts": [
-    "05197fe21ca851553d68197a29b5e5c7003aed3c812f2f1175500d611ed835f3-0"
+    "afdaedca878e62eb23355cb1f7d1f6f0093f214b02da2ede886fbc9f65e51324-0"
    ],
    "type": "application/json"
   },
@@ -260,12 +280,12 @@
    "type": "application/javascript"
   },
   "/wasm-manifest.json": {
-   "id": "45110cbb1ace4be45e508cbd325158992014d289fa7ac4cfe8af8fe72541b4d5",
+   "id": "49dcf646923dfc4414b511954d19be808bf3d88c9ed8da366cdfcfc61e3168f9",
    "br": true,
-   "bytes": 692,
-   "raw": 2629,
+   "bytes": 778,
+   "raw": 3035,
    "parts": [
-    "45110cbb1ace4be45e508cbd325158992014d289fa7ac4cfe8af8fe72541b4d5-0"
+    "49dcf646923dfc4414b511954d19be808bf3d88c9ed8da366cdfcfc61e3168f9-0"
    ],
    "type": "application/json"
   },
@@ -1330,12 +1350,12 @@
    "type": "text/html; charset=utf-8"
   },
   "/game.html": {
-   "id": "565d036fb514f98bddfa62a81646750df22fa100dfedf0a3c8e6cedc9ff8ac50",
+   "id": "0d231455ad17914d699db382461de4d7a556efdab9aec84b1dd7e7bdeccf7cbf",
    "br": true,
-   "bytes": 3795037,
-   "raw": 6355323,
+   "bytes": 1264929,
+   "raw": 2289769,
    "parts": [
-    "565d036fb514f98bddfa62a81646750df22fa100dfedf0a3c8e6cedc9ff8ac50-0"
+    "0d231455ad17914d699db382461de4d7a556efdab9aec84b1dd7e7bdeccf7cbf-0"
    ],
    "type": "text/html; charset=utf-8"
   },
