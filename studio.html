@@ -22,9 +22,36 @@ td:first-child,th:first-child{text-align:left}td:first-child{color:#94deea}td{ov
 .legend{display:flex;justify-content:space-between;gap:10px;margin-top:10px;color:#b4c3cb;font-size:13px}
 #status{color:#fb9974}#trend{margin-top:24px}
 @media(max-width:770px){.dual{grid-template-columns:1fr;gap:0}.stats{grid-template-columns:1fr 1fr;padding:16px}th{font-size:12px}table{font-size:16px}.chart{gap:1px}.stats b{font-size:32px}}
+body.signin{background:linear-gradient(90deg,#090f15 8%,#090f15f5 32%,#090f1550 70%,#090f150d),url(/assets/rd-crew.webp) 66% 14%/cover fixed;min-height:100dvh}
+.signin header{border:0}.signin main{margin-bottom:0;padding-bottom:32px}
+#access{max-width:378px;margin:clamp(32px,13vh,168px) 0 0}
+#access h1{font-size:clamp(42px,6vw,58px);line-height:1.1;letter-spacing:-.015em;margin-bottom:32px}
+#access form{margin:0}#access label{display:block;font:600 14px system-ui}
+#access input{font-size:16px;font-weight:400;margin:8px 0 19px;background:#101922;border:1px solid #4c5a65;min-height:48px}
+#access input:focus-visible{outline:2px solid var(--blue)}
+#access button[type=submit]{width:100%;font:400 20px Anton,Impact,sans-serif;text-transform:uppercase;letter-spacing:.03em;min-height:50px}
+#access button[type=submit]:hover{background:#ff875a}button:disabled{opacity:.55;cursor:wait}
+#access footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1em;margin-top:14px}
+#alternative,#access a{border:0;background:none;padding:6px 0;color:#dae1e7;font:500 14px system-ui;text-decoration:underline;text-underline-offset:4px}
+#alternative:hover,#access a:hover{color:var(--blue)}
+.signin #status{max-width:378px}
+@media(max-width:900px){body.signin{background:linear-gradient(0deg,#090f15 1%,#090f15ee 67%,#090f1580),url(/assets/rd-crew.webp) 66% top/cover fixed}
+.signin main{width:min(90vw,470px)}#access{margin:clamp(18px,12vh,100px) auto 0}}
 </style>
 <main><header>ROADMAN RUMBLE <span id="stamp"></span></header>
-<form hidden><h1>Player insights</h1><label><input id="key" type="password" placeholder="Owner access key" aria-label="Owner access key" autocomplete="off" required></label><button type="submit">View report</button></form>
+<div id="access" hidden>
+ <h1>Player insights</h1>
+ <form id="login" method="post">
+  <label>Admin email<input type="email" id="email" name="email" autocomplete="username" maxlength="254" required></label>
+  <label>Password<input type="password" id="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+  <button type="submit">Sign in</button>
+ </form>
+ <form id="backup" hidden method="post">
+  <label>Owner access key<input id="key" type="password" autocomplete="off" required></label>
+  <button type="submit">View report</button>
+ </form>
+ <footer><button id="alternative" type="button">Use owner key</button><a href="/">Back to game</a></footer>
+</div>
 <p id="status" role="status"></p><article hidden></article>
 <div id="dash" hidden><div class="toolbar"><h1>Player insights</h1><nav><button data-range="7">7 days</button><button data-range="28">28 days</button><button data-range="90">90 days</button><button id="download">Export CSV</button><button id="refresh">Refresh</button><button id="lock">Lock</button></nav></div>
 <div id="data"></div></div></main>
@@ -101,17 +128,24 @@ function render(d){
  for(const b of document.querySelectorAll('[data-range]'))b.classList.toggle('on',+b.dataset.range===days)
 }
 async function request(route,body){
- const res=await fetch('/api/'+route,{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
+ const res=await fetch('/api/'+route,{method:'POST',redirect:'error',cache:'no-store',credentials:key?'omit':'same-origin',
    headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},body:JSON.stringify(body)});
  const r=await res.json();if(!res.ok)throw Error(r.error);return r
 }
+const access=el('#access'),login=el('#login'),backup=el('#backup'),swap=el('#alternative');
+function chooseKey(useKey){
+ login.hidden=useKey;backup.hidden=!useKey;
+ swap.textContent=useKey?'Use email and password':'Use owner key';
+ el('#password').value='';el('#key').value='';msg.textContent=''
+}
 function lock(){
- ver++;key='';el('#download').onclick=null;root.replaceChildren();el('#stamp').textContent='';el('#dash').hidden=true;el('form').hidden=false
+ ver++;key='';el('#download').onclick=null;root.replaceChildren();el('#stamp').textContent='';el('#dash').hidden=true;
+ login.reset();backup.reset();chooseKey(false);access.hidden=false;document.body.classList.add('signin')
 }
 async function load(){
  const epoch=++ver;msg.textContent='';
  try{const d=local?local[days]:await request('insights',{days});if(ver!==epoch)return;
-   render(d);el('form').hidden=true;el('#dash').hidden=false
+   render(d);access.hidden=true;document.body.classList.remove('signin');el('#dash').hidden=false
  }catch(e){if(epoch===ver){lock();msg.textContent=e.message}}
 }
 const article=el('article');
@@ -136,10 +170,31 @@ if(location.pathname==='/api/unsubscribe'){
  text('p','The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.',article);
  b.onclick=()=>{if(localStorage.getItem('rr.measure')==='off')localStorage.removeItem('rr.measure');else localStorage.setItem('rr.measure','off');label()};label()
 }else{
- el('form').onsubmit=e=>{e.preventDefault();key=el('#key').value.trim();el('#key').value='';load()};
- el('#lock').onclick=lock;el('#refresh').onclick=load;
+ const busy=on=>{for(const b of access.querySelectorAll('button'))b.disabled=on};
+ swap.onclick=()=>chooseKey(backup.hidden);
+ login.onsubmit=async e=>{
+   e.preventDefault();busy(true);msg.textContent='';const epoch=++ver;
+   try{
+     const pending=request('admin-login',{email:el('#email').value.trim(),password:el('#password').value});
+     el('#password').value='';await pending;
+     if(epoch===ver)await load()
+   }catch(error){if(epoch===ver)msg.textContent=error.message}
+   finally{busy(false)}
+ };
+ backup.onsubmit=e=>{e.preventDefault();key=el('#key').value.trim();el('#key').value='';load()};
+ el('#lock').onclick=async()=>{
+   lock();busy(true);
+   try{await request('admin-logout',{})}
+   catch{msg.textContent='Could not end the server session. Close this browser and sign out other devices from Account.'}
+   finally{busy(false)}
+ };
+ el('#refresh').onclick=load;
  for(const b of document.querySelectorAll('[data-range]'))b.onclick=()=>{days=+b.dataset.range;load()};
  if(local){el('#refresh').hidden=el('#lock').hidden=true;load()}
- else{lock();window.addEventListener('pagehide',lock)}
+ else{
+   lock();const epoch=ver;
+   request('admin-session',{}).then(s=>{if(s.active&&epoch===ver)load()}).catch(()=>{});
+   window.addEventListener('pagehide',lock)
+ }
 }
 </script></html>

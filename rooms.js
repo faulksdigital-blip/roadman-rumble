@@ -67,7 +67,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     // A public seat can already have a bot's stats. The HUD, local PB,
     // SDK and signed-in career must credit the same human-only intervals.
     const a=r.game.players[ws.seat];
-    const stats=ws.stats=prior||{id:ws.player?.id,kos:0,downs:0,records:0,catches:0};
+    const stats=ws.stats=prior||{id:ws.player?.id,careerEpoch:ws.player&&accounts?.careerEpoch?.(ws.player.id),kos:0,downs:0,records:0,catches:0};
     a.best=stats.best||0;
     if(r.variant===2)a.holdBaseline=r.game.m.holder===a?r.game.m.holdTime:0;
     a.assists=stats.assists||0;

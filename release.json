@@ -1340,22 +1340,22 @@
    "type": "text/plain"
   },
   "/classic.html": {
-   "id": "fd1e3ce1d9367d8729a37d336e8e8baea84034f0f51228bfa5f53f52415cb645",
+   "id": "3adba5e2d0bc80c25e382b18bf042837bd86c5c96de63aaa67f6abca9d70a368",
    "br": true,
-   "bytes": 3780278,
-   "raw": 6273811,
+   "bytes": 3782820,
+   "raw": 6285277,
    "parts": [
-    "fd1e3ce1d9367d8729a37d336e8e8baea84034f0f51228bfa5f53f52415cb645-0"
+    "3adba5e2d0bc80c25e382b18bf042837bd86c5c96de63aaa67f6abca9d70a368-0"
    ],
    "type": "text/html; charset=utf-8"
   },
   "/game.html": {
-   "id": "bf73122e4e99f1d85126358b6b9fdbec71db81a013cd0c13985f4e9331fbd26e",
+   "id": "9d0844379e42fa4ab80f6a3ade4b4a3f30b686c2a8adead1412c85a1f9ebd2a7",
    "br": true,
-   "bytes": 1284170,
-   "raw": 2348326,
+   "bytes": 1286725,
+   "raw": 2359792,
    "parts": [
-    "bf73122e4e99f1d85126358b6b9fdbec71db81a013cd0c13985f4e9331fbd26e-0"
+    "9d0844379e42fa4ab80f6a3ade4b4a3f30b686c2a8adead1412c85a1f9ebd2a7-0"
    ],
    "type": "text/html; charset=utf-8"
   },

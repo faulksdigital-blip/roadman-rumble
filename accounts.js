@@ -9,7 +9,7 @@ const age=30*86400;
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const hex=bytes=>randomBytes(bytes).toString('hex');
 const modes=['delivery','crossfade','knockout'];
-const methods=new Set(['login','register','logout','password','logout-others']);
+const methods=new Set(['login','register','logout','password','logout-others','reset-stats','delete-account','admin-login','admin-logout']);
 const local=/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 // Before changing an existing live schema, snapshot the committed database,
@@ -109,6 +109,13 @@ function migrate(db,filename){
     CREATE INDEX IF NOT EXISTS rank_wins ON players(publicWins DESC,name) WHERE publicMatches>0;
     CREATE INDEX IF NOT EXISTS rank_kos ON players(publicKos DESC,name) WHERE publicMatches>0;
     CREATE INDEX IF NOT EXISTS rank_records ON players(publicRecords DESC,name) WHERE publicMatches>0;
+    CREATE TABLE IF NOT EXISTS player_id_state(
+      singleton INTEGER PRIMARY KEY CHECK(singleton=1), retired INTEGER NOT NULL
+    ) STRICT;
+    INSERT OR IGNORE INTO player_id_state VALUES(1,0);
+    CREATE TABLE IF NOT EXISTS player_resets(
+      player INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE, epoch INTEGER NOT NULL
+    ) STRICT;
     COMMIT;
   `);
 }
@@ -127,7 +134,22 @@ function service(db,secure,options){
   const session=db.prepare('SELECT player AS id,name,expires FROM sessions JOIN players ON player=id WHERE token=? AND expires>?');
   const profile=db.prepare('SELECT name,matches,wins,kos,records,catches,best FROM players WHERE id=?');
   const lookup=db.prepare('SELECT id,salt,hash FROM players WHERE name=?');
-  const register=db.prepare('INSERT OR IGNORE INTO players(name,salt,hash) VALUES(?,?,?)');
+  // SQLite can recycle the highest rowid after deletion. Remember just the
+  // high-water mark, so an old room can never identify a new account.
+  const register=db.prepare(`INSERT OR IGNORE INTO players(id,name,salt,hash)
+    SELECT max(retired,coalesce((SELECT max(id) FROM players),0))+1,?,?,?
+    FROM player_id_state WHERE singleton=1`);
+  const retire=db.prepare('UPDATE player_id_state SET retired=max(retired,?) WHERE singleton=1');
+  const generation=db.prepare(`SELECT coalesce(epoch,0) AS epoch FROM players
+    LEFT JOIN player_resets ON player=id WHERE id=?`);
+  const careerEpoch=id=>generation.get(id)?.epoch;
+  const bump=db.prepare(`INSERT INTO player_resets(player,epoch) VALUES(?,1)
+    ON CONFLICT(player) DO UPDATE SET epoch=epoch+1`);
+  const eraseHistory=db.prepare('DELETE FROM career_matches WHERE player=?');
+  const resetTotals=db.prepare(`UPDATE players SET matches=0,wins=0,kos=0,records=0,catches=0,best=0,
+    publicMatches=0,publicWins=0,publicKos=0,publicRecords=0 WHERE id=?`);
+  const revokeAll=db.prepare('DELETE FROM sessions WHERE player=? RETURNING token');
+  const erasePlayer=db.prepare('DELETE FROM players WHERE id=?');
   const change=db.prepare('UPDATE players SET salt=?,hash=? WHERE id=? AND hash=?');
   const addSession=db.prepare('INSERT INTO sessions(token,player,expires) VALUES(?,?,?)');
   const remove=db.prepare('DELETE FROM sessions WHERE token=?');
@@ -163,6 +185,20 @@ function service(db,secure,options){
     }catch(error){db.exec('ROLLBACK');throw error}
   }
   const cookie=secure?'__Host-rr':'rr_local';
+  const ownerCookie=secure?'__Host-rr-owner':'rr_local_owner';
+  // Independent login and cookie namespace. Admin sessions are stored with
+  // game sessions so credential changes, deletion and logout-others revoke both.
+  function adminToken(req){
+    const raw=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(ownerCookie+'='))?.slice(ownerCookie.length+1);
+    return raw&&/^[a-f0-9]{64}$/.test(raw)?digest('owner:'+raw):''
+  }
+  function adminSession(req){
+    const key=adminToken(req);
+    return key?session.get(key,Date.now())?.id:null
+  }
+  function setAdmin(res,raw){
+    res.setHeader('Set-Cookie',ownerCookie+'='+raw+'; HttpOnly; SameSite=Strict; Path=/'+(secure?'; Secure':'')+(raw?'':'; Max-Age=0'))
+  }
   // Existing 64-hex sessions were issued with a 30-day cookie. Mark only
   // browser-session cookies, and hash the marker with the full random value.
   // Rotation can preserve that choice across restarts without a DB migration.
@@ -250,7 +286,7 @@ function service(db,secure,options){
   }
   const mail=mailService(db,{allowed,identify,client,hash,newPassword,token,transaction,runHash,end},
     options.deliver===undefined?(secure?transport():null):options.deliver);
-  const studio=studioService(db,{allowed,identify,client,transaction,secure,mail,options});
+  const studio=studioService(db,{allowed,identify,client,transaction,secure,mail,options,adminSession});
   const resolveLogin=name=>name.includes('@')?mail.login(name):lookup.get(name);
 
   async function handle(req,res,route){
@@ -296,11 +332,61 @@ function service(db,secure,options){
       try{data=JSON.parse(Buffer.concat(chunks).toString())}catch{return fail(400,'Invalid request.')}
       if(!data||typeof data!=='object'||Array.isArray(data))return fail(400,'Invalid request.');
       if(studio.routes.has(route))return await studio.handle(req,route,data,send,fail);
-      if(mail.routes.has(route))return await mail.handle(req,route,data,send,fail);
-      const {key:current,remember:remembered}=token(req);
+      if(mail.routes.has(route))return await mail.handle(req,route,data,send,fail,studio.ownsDashboard);
+      const dashboard=route==='admin-login';
+      if(route==='admin-logout'){
+        const previous=adminToken(req);
+        if(previous)remove.run(previous);
+        setAdmin(res,'');
+        return send(200,{active:false})
+      }
+      const {key:current,remember:remembered}=dashboard?{key:adminToken(req)}:token(req);
       if(route==='logout'){
         if(current){remove.run(current);end(current)}
         set(res,'');return send(200,{player:null})
+      }
+      if(route==='delete-account'||route==='reset-stats'){
+        const self=identify(req);
+        if(!self)return expired();
+        const {id,name}=self;
+        if(!allowed('lifecycle-ip:'+client(req),12)||!allowed('lifecycle-player:'+id,5)){
+          res.setHeader('Retry-After','60');
+          return fail(429,'Try again in a minute.')
+        }
+        if(data.confirmName!==name)return fail(400,'Type your player name exactly as shown.');
+        if(!existingPassword(data.password))return fail(400,'Enter your current password.');
+        if(working>=2)return fail(503,'Server busy. Try again shortly.');
+        const person=lookup.get(name),epoch=careerEpoch(id);
+        if(person?.id!==id)return expired();
+        const key=await runHash(()=>hash(data.password,person.salt));
+        const stored=Buffer.from(person.hash,'hex');
+        if(stored.length!==key.length||!timingSafeEqual(stored,key))return fail(401,'Check your current password.');
+        const outcome=transaction(()=>{
+          // Logout, password rotation or another destructive request may
+          // have completed while scrypt was running. Recheck under the lock.
+          const active=session.get(current,Date.now()),check=lookup.get(name);
+          if(active?.id!==id||active.name!==name||check?.id!==id||
+             check.hash!==person.hash||check.salt!==person.salt||careerEpoch(id)!==epoch)return null;
+          eraseHistory.run(id);
+          if(route==='reset-stats'){
+            bump.run(id);
+            resetTotals.run(id);
+            return {player:profile.get(id)}
+          }
+          const revoked=revokeAll.all(id);
+          retire.run(id);
+          // Foreign keys remove contacts, consent records, analytics and
+          // reset epochs. Disconnect clients only after a successful commit.
+          erasePlayer.run(id);
+          return {player:null,revoked}
+        });
+        if(!outcome)return expired();
+        if(outcome.revoked){
+          mail.clear(id);
+          for(const row of outcome.revoked)end(row.token);
+          set(res,'')
+        }
+        return send(200,{player:outcome.player})
       }
       const changing=route==='password',create=route==='register';
       const self=(changing||route==='logout-others')?identify(req):null;
@@ -311,8 +397,10 @@ function service(db,secure,options){
         return send(200,{player:profile.get(self.id),revoked:rows.length})
       }
       if(changing&&!self)return expired();
-      const name=changing?self.name:data.name;
+      const name=dashboard?normal(data.email):changing?self.name:data.name;
       const password=changing?data.currentPassword:data.password;
+      const denied=()=>fail(401,'Check your verified admin email and password.');
+      if(dashboard&&(!valid(name)||!existingPassword(password)))return denied();
       if(typeof name!=='string'||(!/^[A-Za-z0-9_]{3,14}$/.test(name)&&(create||changing||!valid(normal(name)))))
         return fail(400,create?'Use 3–14 letters, numbers or underscores.':'Enter your player name or verified email.');
       const address=create?normal(data.email):'';
@@ -334,12 +422,12 @@ function service(db,secure,options){
         if(!create){
           const stored=existing?Buffer.from(existing.hash,'hex'):Buffer.alloc(64);
           if(stored.length!==key.length||!timingSafeEqual(stored,key)||!existing)
-            return fail(401,changing?'Check your current password.':'Check your name and password.');
+            return dashboard?denied():fail(401,changing?'Check your current password.':'Check your name and password.');
         }
         if(changing){salt=hex(16);key=await hash(data.newPassword,salt)}
       }finally{working--}
       const remember=changing?remembered:data.remember===true;
-      const value=(remember?'':'s.')+hex(32),now=Date.now(),removed=[];
+      const value=(remember||dashboard?'':'s.')+hex(32),now=Date.now(),removed=[];
       const id=transaction(()=>{
         let uid;
         if(create){
@@ -351,6 +439,7 @@ function service(db,secure,options){
           // Do not reissue a login from credentials revoked during scrypt.
           const check=resolveLogin(name);
           if(check?.hash!==existing.hash||check.id!==uid)return null;
+          if(dashboard&&!studio.ownsDashboard(uid,true))return null;
           if(changing){
             if(session.get(current,now)?.id!==uid)return null;
             if(!change.run(salt,key.toString('hex'),uid,existing.hash).changes)return null;
@@ -359,15 +448,19 @@ function service(db,secure,options){
         }
         removed.push(...purge.all(now));
         if(current)remove.run(current);
-        addSession.run(digest(value),uid,now+age*1000);
+        addSession.run(digest(dashboard?'owner:'+value:value),uid,now+(dashboard?8*3600:age)*1000);
         return uid
       });
-      if(id===null)return create?fail(409,'Name taken. Try another.'):expired();
+      if(id===null)return dashboard?denied():create?fail(409,'Name taken. Try another.'):expired();
       if(changing)mail.clear(id);
       if(create&&req.headers.dnt!=='1'&&req.headers['sec-gpc']!=='1')studio.join(id,data.visit);
       const verifyEmail=!!address&&mail.start(id,address);
       if(current)end(current);
       for(const row of removed)end(row.token);
+      if(dashboard){
+        setAdmin(res,value);
+        return send(200,{active:true})
+      }
       set(res,value,remember);send(200,{player:profile.get(id),verifyEmail})
     }catch(err){
       console.error('Account request failed',err.code||'internal');
@@ -388,6 +481,9 @@ function service(db,secure,options){
     transaction(()=>{
       for(const result of results){
         const {id,character=null}=result;
+        // Rooms capture the epoch on first occupancy and preserve it on
+        // reconnect. Skip stale seats without discarding the other scores.
+        if(careerEpoch(id)!==(result.careerEpoch??0))continue;
         const win=+!!result.win,draw=+(!win&&!!result.draw);
         const kos=value(result.kos),downs=value(result.downs??0),assists=value(result.assists??0);
         const records=knockout?0:value(result.records),catches=knockout?0:value(result.catches);
@@ -399,7 +495,7 @@ function service(db,secure,options){
       }
     })
   }
-  return {handle,identify,watch,finish,taken:name=>!!lookup.get(name),close:()=>db.close()}
+  return {handle,identify,watch,finish,careerEpoch,taken:name=>!!lookup.get(name),close:()=>db.close()}
 }
 
 function accountsForServer(prefix=''){

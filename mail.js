@@ -84,7 +84,7 @@ function mailService(db,helpers,deliver){
     return true
   }
   const routes=new Set(['contact','verify','recover','reset','subscribe','leave']);
-  async function handle(req,route,data,send,fail){
+  async function handle(req,route,data,send,fail,claimOwner){
     const email=normal(data.email),self=identify(req),ip=client(req);
     if(!allowed('mail-ip:'+ip,24))return fail(429,'Try again in a minute.');
     if(route==='leave'){
@@ -156,6 +156,7 @@ function mailService(db,helpers,deliver){
       if(prior?.subscribed)audit.run(id,now,0,'address-change','rr-game-news-v1');
       db.prepare('INSERT INTO contacts(player,email,verified,changed,leaveKey) VALUES(?,?,?,?,?) ON CONFLICT(player) DO UPDATE SET email=excluded.email, verified=excluded.verified, subscribed=0,changed=excluded.changed,leaveKey=excluded.leaveKey')
         .run(id,email,now,now,randomBytes(24).toString('hex'));
+      claimOwner?.(id,true);
       return db.prepare('DELETE FROM sessions WHERE player=? AND token<>? RETURNING token').all(id,token(req).key)
     });
     clear(id);for(const row of removed)end(row.token);

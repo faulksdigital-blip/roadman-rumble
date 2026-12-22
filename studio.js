@@ -31,6 +31,11 @@ function schema(db){
       lastPlay INTEGER, seconds INTEGER DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS signup_day ON player_totals(joined);
+    CREATE TABLE IF NOT EXISTS dashboard_owner(
+      singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+      player INTEGER UNIQUE REFERENCES players(id) ON DELETE SET NULL,
+      grantDigest TEXT NOT NULL
+    ) STRICT;
   `)
 }
 function report(db,days,now=Date.now()){
@@ -53,8 +58,40 @@ function report(db,days,now=Date.now()){
   return {days,today,active,players,mail,gameplay,retention,matches,sources:reach('source'),campaigns:reach('campaign'),
     engines:reach('engine'),trend:reach('day'),daily:all('SELECT day,count(*) players FROM players_daily WHERE day>=? GROUP BY day',from)}
 }
-function studioService(db,{allowed,identify,client,transaction,mail,options}){
+function studioService(db,{allowed,identify,client,transaction,mail,options,adminSession}){
   schema(db);
+  // Bind once to the player whose verified email matches the configured owner.
+  // Keep ownership on the player through verified address changes. Deletion
+  // leaves a vacant grant so registering the same address cannot reclaim it.
+  const grant=options.ownerDigest??process.env.RR_ADMIN_EMAIL_SHA256;
+  const enabled=typeof grant==='string'&&/^[0-9a-f]{64}$/.test(grant);
+  const owner=db.prepare('SELECT player,grantDigest FROM dashboard_owner WHERE singleton=1');
+  const contact=db.prepare('SELECT email FROM contacts WHERE player=? AND verified>0');
+  const bind=db.prepare(`INSERT INTO dashboard_owner(singleton,player,grantDigest) VALUES(1,?,?)
+    ON CONFLICT(singleton) DO UPDATE SET player=excluded.player,grantDigest=excluded.grantDigest
+    WHERE grantDigest<>excluded.grantDigest`);
+  function ownsDashboard(id,claim=false){
+    if(!enabled||!id)return false;
+    const address=contact.get(id)?.email;
+    if(!address)return false;
+    const pinned=owner.get();
+    if(pinned?.grantDigest===grant)return pinned.player===id;
+    if(!claim||digest(address.trim().toLowerCase()).toString('hex')!==grant)return false;
+    return bind.run(id,grant).changes===1
+  }
+  if(enabled&&owner.get()?.grantDigest!==grant){
+    let match;
+    for(const row of db.prepare('SELECT player,email FROM contacts WHERE verified>0').iterate()){
+      if(digest(row.email.trim().toLowerCase()).toString('hex')===grant){match=row.player;break}
+    }
+    if(match)ownsDashboard(match,true)
+  }
+  function ownerState(){
+    if(!enabled)return 'disabled';
+    const pin=owner.get();
+    if(pin?.grantDigest!==grant)return 'awaiting-verification';
+    return pin.player?'linked':'revoked'
+  }
   // Only the verifier needs to be deployed. An invalid verifier fails closed.
   const verifier=options.adminDigest??process.env.RR_INSIGHTS_SHA256;
   const key=options.adminKey??process.env.RR_INSIGHTS_KEY;
@@ -91,22 +128,25 @@ function studioService(db,{allowed,identify,client,transaction,mail,options}){
   function page(route,res){
     if(!['studio','unsubscribe','privacy'].includes(route))return false;
     res.setHeader('Content-Type','text/html; charset=utf-8');
-    res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     res.setHeader('X-Robots-Tag','noindex, nofollow');
     res.end(fs.readFileSync(path.join(__dirname,'studio.html')));return true
   }
   function handle(req,route,data,send,fail){
     const ip=client(req),t=now(),day=Math.floor(t/DAY);
+    if(route==='admin-session')return send(200,{active:ownsDashboard(adminSession(req))});
     if(route==='insights'){
-      if(!expected)return fail(503,'Owner access is not configured.');
+      if(!expected&&!enabled)return fail(503,'Owner access is not configured.');
       const auth=req.headers.authorization||'';
-      if(!auth.startsWith('Bearer ')||!timingSafeEqual(digest(auth.slice(7)),expected)){
+      const authorized=auth?expected&&auth.startsWith('Bearer ')&&timingSafeEqual(digest(auth.slice(7)),expected):
+        ownsDashboard(adminSession(req));
+      if(!authorized){
         if(!allowed('admin:'+ip,6))return fail(429,'Try again in a minute.');
         return fail(403,'Access denied.')
       }
       if(!allowed('reports',40))return fail(429,'Try again in a minute.');
       const days=[7,28,90].includes(data.days)?data.days:28;
-      return send(200,report(db,days,t))
+      return send(200,{...report(db,days,t),ownerState:ownerState()})
     }
     if(req.headers.dnt==='1'||req.headers['sec-gpc']==='1')return send(200,{off:true});
     if(route==='visit'){
@@ -135,6 +175,6 @@ function studioService(db,{allowed,identify,client,transaction,mail,options}){
     v.last=t;v.played=true;v.seq=data.seq;
     return send(200,{ok:true})
   }
-  return {join,page,handle,labels:{channels,creative},routes:new Set(['visit','pulse','insights'])}
+  return {join,page,handle,ownsDashboard,labels:{channels,creative},routes:new Set(['visit','pulse','admin-session','insights'])}
 }
 module.exports={studioService,report};
