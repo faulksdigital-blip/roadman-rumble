@@ -2,6 +2,8 @@
 // HTTP owns account and session management. Only the match server calls finish().
 const {randomBytes,createHash,scrypt,timingSafeEqual}=require('node:crypto');
 const derive=require('node:util').promisify(scrypt);
+const {mailService,transport,valid,normal}=require('./mail');
+const {studioService}=require('./studio');
 const path=require('node:path'),fs=require('node:fs'),{isIP}=require('node:net');
 const age=30*86400;
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -17,7 +19,22 @@ function beforeHistory(db,filename){
   if(filename===':memory:')return;
   const table=db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?");
   if(!table.get('players')||table.get('career_matches'))return;
-  const copy=filename+'.before-match-history.sqlite';
+  snapshot(db,filename+'.before-match-history.sqlite')
+}
+
+function beforeEmailAccounts(db,filename){
+  if(filename===':memory:')return;
+  const table=db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?");
+  // The previous release already has match history. Older installations
+  // have just been covered by beforeHistory, and new ones have no data.
+  if(!table.get('players')||!table.get('career_matches')||table.get('contacts'))return;
+  snapshot(db,filename+'.before-email-accounts.sqlite')
+}
+
+function snapshot(db,copy){
+  const tables=schema=>db.prepare("SELECT name,sql FROM "+schema+
+    ".sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name").all();
+  const quote=name=>'"'+name.replaceAll('"','""')+'"';
   function verify(file){
     if(!fs.lstatSync(file).isFile())throw Error('Invalid career backup');
     db.prepare('ATTACH DATABASE ? AS snapshot').run(file);
@@ -25,11 +42,19 @@ function beforeHistory(db,filename){
       const check=db.prepare('PRAGMA snapshot.integrity_check').all();
       if(check.length!==1||check[0].integrity_check!=='ok'||db.prepare('PRAGMA snapshot.foreign_key_check').get())
         throw Error('Invalid career backup');
-      // An intact but stale snapshot must not pass this check.
-      for(const name of ['players','sessions']){
-        if(!table.get(name))continue;
+      // Compare both table definitions and rows. In particular, matching
+      // player totals alone would miss a stale or truncated match history.
+      const source=tables('main');
+      if(JSON.stringify(source)!==JSON.stringify(tables('snapshot')))
+        throw Error('Career backup schema differs from original');
+      for(const entry of source){
+        const name=quote(entry.name);
+        // Preserve display-name case even for columns declared NOCASE.
+        const columns=db.prepare('PRAGMA main.table_info('+name+')').all()
+          .map(col=>quote(col.name)+' COLLATE BINARY').join(',');
         for(const [a,b] of [['main','snapshot'],['snapshot','main']]){
-          if(db.prepare('SELECT * FROM '+a+'.'+name+' EXCEPT SELECT * FROM '+b+'.'+name+' LIMIT 1').get())
+          if(db.prepare('SELECT '+columns+' FROM '+a+'.'+name+
+            ' EXCEPT SELECT '+columns+' FROM '+b+'.'+name+' LIMIT 1').get())
             throw Error('Career backup differs from original');
         }
       }
@@ -56,6 +81,7 @@ function beforeHistory(db,filename){
 function migrate(db,filename){
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=250; PRAGMA synchronous=FULL;');
   beforeHistory(db,filename);
+  beforeEmailAccounts(db,filename);
   db.exec(`
     PRAGMA journal_mode=WAL;
     BEGIN IMMEDIATE;
@@ -87,17 +113,17 @@ function migrate(db,filename){
   `);
 }
 
-function openAccounts(filename,secure=!!process.env.RENDER){
+function openAccounts(filename,secure=!!process.env.RENDER,options={}){
   const sqlite=require('node:sqlite');
   const Database=sqlite.Database||sqlite.DatabaseSync;
   const db=new Database(filename);
   try{
     migrate(db,filename);
-    return service(db,secure)
+    return service(db,secure,options)
   }catch(error){db.close();throw error}
 }
 
-function service(db,secure){
+function service(db,secure,options){
   const session=db.prepare('SELECT player AS id,name,expires FROM sessions JOIN players ON player=id WHERE token=? AND expires>?');
   const profile=db.prepare('SELECT name,matches,wins,kos,records,catches,best FROM players WHERE id=?');
   const lookup=db.prepare('SELECT id,salt,hash FROM players WHERE name=?');
@@ -137,18 +163,23 @@ function service(db,secure){
     }catch(error){db.exec('ROLLBACK');throw error}
   }
   const cookie=secure?'__Host-rr':'rr_local';
+  // Existing 64-hex sessions were issued with a 30-day cookie. Mark only
+  // browser-session cookies, and hash the marker with the full random value.
+  // Rotation can preserve that choice across restarts without a DB migration.
   function token(req){
     const value=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookie+'='));
     const raw=value?.slice(cookie.length+1);
-    return raw&&/^[0-9a-f]{64}$/.test(raw)?digest(raw):''
+    if(!raw||!/^(?:s\.)?[0-9a-f]{64}$/.test(raw))return {key:'',remember:false};
+    return {key:digest(raw),remember:!raw.startsWith('s.')}
   }
-  function set(res,value){
-    res.setHeader('Set-Cookie',cookie+'='+value+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+(value?age:0)+(secure?'; Secure':''))
+  function set(res,value,remember){
+    const expiry=!value?'; Max-Age=0':remember?'; Max-Age='+age:'';
+    res.setHeader('Set-Cookie',cookie+'='+value+'; HttpOnly; SameSite=Lax; Path=/'+expiry+(secure?'; Secure':''))
   }
   // Keep cookie hashes off the public player and scoreboard objects.
   const identities=new WeakMap(),listeners=new Map();
   function identify(req){
-    const key=token(req),row=key&&session.get(key,Date.now());
+    const {key}=token(req),row=key&&session.get(key,Date.now());
     if(!row)return null;
     const player={id:row.id,name:row.name};
     identities.set(player,{key,expires:row.expires});
@@ -212,6 +243,15 @@ function service(db,secure){
   const hash=(password,salt)=>derive(password,salt,64,{N:32768,r:8,p:3,maxmem:48*1024*1024});
   const existingPassword=p=>typeof p==='string'&&p.length>=12&&p.length<=128;
   const newPassword=p=>existingPassword(p)&&Array.from(p).length>=15&&p.isWellFormed();
+  async function runHash(fn){
+    if(working>=2)throw Error('Busy');
+    working++;
+    try{return await fn()}finally{working--}
+  }
+  const mail=mailService(db,{allowed,identify,client,hash,newPassword,token,transaction,runHash,end},
+    options.deliver===undefined?(secure?transport():null):options.deliver);
+  const studio=studioService(db,{allowed,identify,client,transaction,secure,mail,options});
+  const resolveLogin=name=>name.includes('@')?mail.login(name):lookup.get(name);
 
   async function handle(req,res,route){
     res.setHeader('Content-Type','application/json');
@@ -222,9 +262,15 @@ function service(db,secure){
     const fail=(code,error)=>send(code,{error});
     const expired=()=>fail(401,'Sign in again to continue.');
     try{
+      if(req.method==='GET'&&studio.page(route,res))return;
+      if(req.method==='GET'&&route==='channels')return send(200,studio.labels);
+      if(req.method==='GET'&&route==='contact'){
+        const player=identify(req);
+        return player?send(200,mail.status(player.id)):expired()
+      }
       if(req.method==='GET'&&route==='me'){
         const player=identify(req);
-        return send(200,{player:player?profile.get(player.id):null})
+        return send(200,{player:player?profile.get(player.id):null,emailEnabled:mail.enabled})
       }
       if(req.method==='GET'&&route==='history'){
         const player=identify(req);
@@ -238,7 +284,7 @@ function service(db,secure){
         const list=ranks.get(sort);
         return list?send(200,{leaders:list.all()}):fail(400,'Unknown leaderboard.')
       }
-      if(req.method!=='POST'||!methods.has(route))return fail(404,'Unknown request.');
+      if(req.method!=='POST'||!(methods.has(route)||mail.routes.has(route)||studio.routes.has(route)))return fail(404,'Unknown request.');
       if(!permitted(req))return fail(403,'Reload and try again.');
       const chunks=[];let length=0;
       if(Number(req.headers['content-length'])>1536)return fail(413,'Request too long.');
@@ -249,7 +295,9 @@ function service(db,secure){
       let data;
       try{data=JSON.parse(Buffer.concat(chunks).toString())}catch{return fail(400,'Invalid request.')}
       if(!data||typeof data!=='object'||Array.isArray(data))return fail(400,'Invalid request.');
-      const current=token(req);
+      if(studio.routes.has(route))return await studio.handle(req,route,data,send,fail);
+      if(mail.routes.has(route))return await mail.handle(req,route,data,send,fail);
+      const {key:current,remember:remembered}=token(req);
       if(route==='logout'){
         if(current){remove.run(current);end(current)}
         set(res,'');return send(200,{player:null})
@@ -265,7 +313,10 @@ function service(db,secure){
       if(changing&&!self)return expired();
       const name=changing?self.name:data.name;
       const password=changing?data.currentPassword:data.password;
-      if(typeof name!=='string'||!/^[A-Za-z0-9_]{3,14}$/.test(name))return fail(400,'Use 3–14 letters, numbers or underscores.');
+      if(typeof name!=='string'||(!/^[A-Za-z0-9_]{3,14}$/.test(name)&&(create||changing||!valid(normal(name)))))
+        return fail(400,create?'Use 3–14 letters, numbers or underscores.':'Enter your player name or verified email.');
+      const address=create?normal(data.email):'';
+      if(address&&(!valid(address)||!mail.enabled))return fail(400,'Email unavailable. Check the address or leave it blank.');
       if((create&&!newPassword(password))||(changing&&!newPassword(data.newPassword)))
         return fail(400,'Use a password of 15–128 characters.');
       if(!existingPassword(password))return fail(400,'Enter your current password.');
@@ -275,7 +326,7 @@ function service(db,secure){
         return fail(429,'Try again in a minute.')
       }
       if(working>=2)return fail(503,'Server busy. Try again shortly.');
-      const existing=lookup.get(name);
+      const existing=resolveLogin(name);
       let salt=create||!existing?hex(16):existing.salt,key;
       working++;
       try{
@@ -287,7 +338,8 @@ function service(db,secure){
         }
         if(changing){salt=hex(16);key=await hash(data.newPassword,salt)}
       }finally{working--}
-      const value=hex(32),now=Date.now(),removed=[];
+      const remember=changing?remembered:data.remember===true;
+      const value=(remember?'':'s.')+hex(32),now=Date.now(),removed=[];
       const id=transaction(()=>{
         let uid;
         if(create){
@@ -297,7 +349,8 @@ function service(db,secure){
         }else{
           uid=existing.id;
           // Do not reissue a login from credentials revoked during scrypt.
-          if(lookup.get(name)?.hash!==existing.hash)return null;
+          const check=resolveLogin(name);
+          if(check?.hash!==existing.hash||check.id!==uid)return null;
           if(changing){
             if(session.get(current,now)?.id!==uid)return null;
             if(!change.run(salt,key.toString('hex'),uid,existing.hash).changes)return null;
@@ -310,9 +363,12 @@ function service(db,secure){
         return uid
       });
       if(id===null)return create?fail(409,'Name taken. Try another.'):expired();
+      if(changing)mail.clear(id);
+      if(create&&req.headers.dnt!=='1'&&req.headers['sec-gpc']!=='1')studio.join(id,data.visit);
+      const verifyEmail=!!address&&mail.start(id,address);
       if(current)end(current);
       for(const row of removed)end(row.token);
-      set(res,value);send(200,{player:profile.get(id)})
+      set(res,value,remember);send(200,{player:profile.get(id),verifyEmail})
     }catch(err){
       console.error('Account request failed',err.code||'internal');
       if(!res.writableEnded)fail(503,'Account service unavailable.')

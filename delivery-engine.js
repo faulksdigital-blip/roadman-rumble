@@ -68,12 +68,12 @@ const acts=[
   {
     name:'’Arry the ’Ammer',role:'Frontline',art:'arry',colour:'#ffbf48',hp:185,mag:10,speed:.92,delay:.40,
     line:'Said it’d be two weeks. That was in 2009.',tape:'Big rig',primary:'Wide blasts catch groups up close. Focus for range.',
-    passive:'Overtime',trait:'Each blocked pulse restores 6 HP and charges Road Rage.',
+    passive:'Overtime',trait:'Blocks charge Q. Detour heals 6 per hit, Road Closed 10% of damage.',
     e:'Detour',cd:10,skill:'Send a breakable barrier ahead. Fire through it.',
     q:'Road Rage',special:'Stun nearby rivals. Stronger against rivals you just hit.',
-    x:'Road Closed',duration:8,ultimate:'A stronger barrier follows your aim and returns part of each hit until it breaks.',
+    x:'Road Closed',duration:6,ultimate:'A wall tracks your aim for 6s. Reflect 20% damage, up to 10 per hit.',
     perks:[
-      [['Contraflow','First 2s return 20% damage'],['Tea money','Blocks restore 18 HP']],
+      [['Contraflow','Detour reflects 20% for 2s'],['Tea money','Detour heals 18, Road Closed 20%']],
       [['Overrun','Road Rage resets Detour'],['Big shift','Gain 55 max HP']]
     ]
   },
@@ -81,11 +81,11 @@ const acts=[
     name:'Kez',role:'Engineer',art:'kez',colour:'#55edc8',hp:115,mag:18,speed:1,delay:.225,
     line:'Turn it down? She built the speakers.',tape:'Wireless',primary:'Precise chimes bounce to a nearby second rival.',
     passive:'Feedback',trait:'Every third direct hit restores 16 HP.',
-    e:'Wireless',cd:10,skill:'Drop a 90 HP turret for 9s. Hit rivals to double its fire rate.',
+    e:'Wireless',cd:10,skill:'90 HP turret, 9s. Your hits boost its fire rate. Ghost breaks lock.',
     q:'Recharge',special:'Drop a healing circle. Stand inside to recover health.',
     x:'Full Signal',duration:9,ultimate:'Drop a 135 HP turret and a healing circle that speeds up fire.',
     perks:[
-      [['Long wave','Wireless reaches 32 m'],['Power bank','Larger circle, twice the healing']],
+      [['Long wave','Wireless reaches 26 m'],['Power bank','Larger circle, twice the healing']],
       [['Double act','Chimes bounce at full power'],['Old reliable','Hits cut Wireless cooldown by 1s']]
     ]
   }
@@ -151,9 +151,12 @@ function startSet(trial){
   S.barrier=S.radioBox=S.garden=null
 }
 function jumpStock(){return !P.sniper&&S.hero===1?2:1}
+function courierHealth(kit,ffa){
+  return kit.hp+(ffa&&kit.role==='Engineer'?25:0)
+}
 function resetKit(){
   P.scan=0;
-  P.max=P.hp=act().hp+(!P.sniper&&S.hero===2&&perk(1,2)?55:0);P.ammo=act().mag;
+  P.max=P.hp=courierHealth(act(),S.war?.ffa)+(!P.sniper&&S.hero===2&&perk(1,2)?55:0);P.ammo=act().mag;
   P.cloak=P.encore=P.chimes=P.hitPause=0;P.tea=false;
   S.barrier=S.radioBox=S.garden=null
 }
@@ -215,7 +218,7 @@ function useSkill(u,mx,mz){
   startDash(u,S.hero,mx,mz);
   if(S.hero===1){
     u.airJump=jumpStock();
-    if(u.encore>0)u.cloak=2.6;
+    if(u.encore>0){u.cloak=2.6;if(!replaying)loseWireless(u)}
     if(perk(1,2)){fillTape();u.hp=Math.min(u.max,u.hp+20)}
   }else if(perk(0,1))fillTape();
   if(!replaying)FM.fx('dash')
@@ -235,7 +238,7 @@ function useSpecial(){
     bassDrop();return
   }
   if(S.hero===1){
-    P.cloak=5;P.energy=100;P.winded=false;P.airFX=.21;FM.fx('ghost')
+    P.cloak=5;loseWireless(P);P.energy=100;P.winded=false;P.airFX=.21;FM.fx('ghost')
   }else{
     if(P.encore>0)return;
     garden(false)
@@ -254,14 +257,14 @@ function headline(){
   }
   switch(S.hero){
     case 0:bassDrop();P.charge=100;break;
-    case 1:P.cloak=2.6;break;
-    case 2:launchBarrier(true);break;
+    case 1:P.cloak=2.6;loseWireless(P);break;
+    case 2:P.dashCD=act().cd;launchBarrier(true);break;
     case 3:garden(true);wireless(true);break
   }
   announce(act().x.toUpperCase(),['Free Bass Drop   /   Unlimited tape','Dash to disappear','Pulses returned to sender','Stay in the circle for faster chimes'][S.hero],1.74)
 }
 function barrierHealth(power,ffa=false){
-  return ffa?(power?135:80):(power?200:120)
+  return ffa?(power?105:80):(power?150:120)
 }
 function barrierShatter(owner,x,y,z){
   sparks(x,y,z,'gold',17);
@@ -322,7 +325,10 @@ function interceptPulse(o,dt,u=P,b=S.barrier,t=barrierTime(b,o,dt)){
   const absorbed=Math.min(b.hp,Math.max(1,Math.round(o.damage??10)));
   b.hp-=absorbed;
   const x=o.x+o.vx*t,y=o.y+o.vy*t,z=o.z+o.vz*t;
-  b.hit=1;u.hp=Math.min(u.max,u.hp+(b.repair?18:6));u.charge=Math.min(100,u.charge+9);
+  b.hit=1;
+  const spent=b.max-b.hp,step=b.repair?5:10;
+  const heal=b.super?Math.floor(spent/step)-Math.floor((spent-absorbed)/step):(b.repair?18:6);
+  u.hp=Math.min(u.max,u.hp+heal);u.charge=Math.min(100,u.charge+9);
   sparks(x,y,z,'gold',10);soundLoc('block',x,z);
   if(u===P)gain(2);
   else{
@@ -331,8 +337,8 @@ function interceptPulse(o,dt,u=P,b=S.barrier,t=barrierTime(b,o,dt)){
     else if(!u.encore)u.ultimate=Math.min(100,u.ultimate+2)
   }
   const v=o.owner;
-  const returned=b.super?Math.min(18,Math.round(absorbed*.35)):
-    b.reflect&&b.maxLife-b.life<=2?Math.min(10,Math.round(absorbed*.2)):0;
+  const reflecting=b.super||(b.reflect&&b.maxLife-b.life<=2);
+  const returned=reflecting?Math.min(10,Math.round(absorbed*.2)):0;
   if(returned&&v&&!v.dead&&!v.shape&&link(x,y,z,v.x,v.y+1,v.z)){
     if(u===P)damageRival(v,returned,false,b.nx,b.nz,v.x,v.y+1,v.z,'RETURNED');
     else wardHit(v,u,returned,false,null,'RETURNED')
@@ -370,7 +376,7 @@ function makeRadio(u,yaw,power){
       x=xx;y=yy;z=zz;break
     }
   }
-  return {x,y,z,life,maxLife:life,super:power,hp:power?135:90,maxHp:power?135:90,yaw,flash:0,tx:x,ty:y,tz:z,wait:.24}
+  return {x,y,z,life,maxLife:life,super:power,hp:power?135:90,maxHp:power?135:90,yaw,flash:0,tx:x,ty:y,tz:z,wait:0}
 }
 function nearestListener(x,y,z,radius,ignore=null){
   if(S.free)return null;
@@ -402,17 +408,7 @@ function kitStep(dt){
   }
   if(t){
     if((t.life-=dt)<=0){S.radioBox=null;return}
-    t.flash=Math.max(0,t.flash-dt*6.1);
-    if((t.wait-=dt)>0)return;
-    t.wait=.144;
-    const v=nearestListener(t.x,t.y+.78,t.z,perk(0,1)?32:20);
-    if(!v)return;
-    t.tx=v.x;t.ty=v.y+1.15;t.tz=v.z;t.yaw=Math.atan2(v.x-t.x,t.z-v.z);
-    const tuned=v.tunedUntil>S.age;
-    t.wait=t.super?.32:tuned?.42:.84;t.flash=1;soundLoc('chime',t.x,t.z,tuned?.72:.52);
-    const damage=t.super?23:tuned?21:8;
-    if(S.war?.delivery&&deliveryBlock({owner:P,radio:true,damage,x:t.x,y:t.y+.78,z:t.z,vx:t.tx-t.x,vy:t.ty-t.y-.78,vz:t.tz-t.z},1,null,t))return;
-    damageRival(v,damage,false,Math.sin(t.yaw),-Math.cos(t.yaw),t.tx,t.ty,t.tz,'WIRELESS')
+    wirelessStep(P,t,dt)
   }
 }
 let keys=new Set(),mouse={x:0,y:0,fire:false,alt:false,dx:0,dy:0,drag:false};
@@ -2166,7 +2162,7 @@ function respawnCourier(a,m,opening=false){
     else if(!opening)FM.fx('ready');
     return
   }
-  const hp=a.sniper?sniperKit(a.id).hp:acts[a.role].hp;
+  const hp=courierHealth(a.sniper?sniperKit(a.id):acts[a.role],m.ffa);
   Object.assign(a,body(p.x,p.z),{dead:false,fall:0,hp,max:hp,pitch:0,scan:0,aim:0,
     safe:m.ffa?2:0,yaw:m.ffa?Math.PI-p.yaw:Math.atan2(focus.x-p.x,focus.z-p.z),px:p.x,py:p.y,pz:p.z,
     wind:0,fire:0,speed:0,mark:0,hit:0,hitPause:0,reveal:0,spotted:0,
@@ -2920,26 +2916,83 @@ function deliveryBlock(o,dt,trail=null,radio=null){
   if(dt===1&&(m.dedicated||!trail))traceBeat(o.owner,owner,o.x,o.y,o.z,x,y,z);
   return interceptPulse(o,dt,owner,shield,at)
 }
+const wirelessLocks=new WeakMap(),wirelessTags=new WeakMap();
+function tuneWireless(a,v){
+  if(a.sniper||(a===P?S.hero:a.role)!==3||v.cloak>0)return;
+  wirelessTags.set(a,{v,until:S.age+2.6,snap:v.snap,born:v.born})
+}
+function loseWireless(v){
+  // Clear a flash even if this seat cloaks after the gun's turn in this tick.
+  for(const a of S.war?.actors||[]){
+    if(wirelessTags.get(a)?.v===v)wirelessTags.delete(a);
+    const t=a===P?S.radioBox:a.radioBox;
+    if(t&&wirelessLocks.get(t)?.v===v){
+      wirelessLocks.delete(t);
+      t.flash=0
+    }
+  }
+}
+function wirelessDistance(t,v,radius){
+  // The marked record carrier remains a valid hunt objective. The automatic
+  // gun cannot use that objective marker to see through Ghost or Rush Hour.
+  if(!v||v.dead||v.safe>0||v.cloak>0)return Infinity;
+  const d=hyp(v.x-t.x,v.y+1.15-t.y-.78,v.z-t.z);
+  return d<radius&&link(t.x,t.y+.78,t.z,v.x,v.y+1.15,v.z)?d:Infinity
+}
+function wirelessStep(a,t,dt){
+  t.flash=Math.max(0,t.flash-dt*9);
+  // An online owner sees the same confirmed shot as the other seven players.
+  if(airlink.guest())return;
+  t.wait=Math.max(0,t.wait-dt);
+  const human=a===P,range=human&&perk(0,1)?26:20;
+  const tag=wirelessTags.get(a);
+  if(tag&&(tag.until<=S.age||tag.v.dead||tag.v.cloak>0||
+      tag.snap!==tag.v.snap||tag.born!==tag.v.born))wirelessTags.delete(a);
+  const tuned=wirelessTags.get(a)?.v;
+  let lock=wirelessLocks.get(t);
+  if(!lock){
+    lock={v:null,scan:0};
+    wirelessLocks.set(t,lock)
+  }
+  // Holding the same sightline preserves the lock. A turn behind cover,
+  // a new life or a change of target always costs another acquisition.
+  if(lock.v&&(lock.snap!==lock.v.snap||lock.born!==lock.v.born||
+      wirelessDistance(t,lock.v,range)===Infinity)){
+    lock.v=null;lock.scan=0;t.flash=0
+  }
+  if((lock.scan-=dt)<=1e-7){
+    lock.scan=.10;
+    let v=lock.v;
+    if(tuned&&tuned!==v&&wirelessDistance(t,tuned,range)<Infinity)v=tuned;
+    if(!v){
+      let best=Infinity;
+      for(const b of human?warTargets():S.war.actors){
+        if(!human&&!opponent(a,b))continue;
+        const d=wirelessDistance(t,b,range);
+        if(d<best){v=b;best=d}
+      }
+    }
+    if(v&&v!==lock.v){
+      lock.v=v;lock.snap=v.snap;lock.born=v.born;lock.seen=0;t.flash=0
+    }
+  }
+  const v=lock.v;
+  if(!v)return;
+  t.yaw=Math.atan2(v.x-t.x,t.z-v.z);
+  if((lock.seen+=dt)<.35-1e-7||t.wait>1e-7)return;
+  const boosted=tuned===v,damage=t.super?19:boosted?16:8;
+  t.wait=t.super?.36:boosted?.40:.84;
+  t.tx=v.x;t.ty=v.y+1.15;t.tz=v.z;t.flash=1;
+  if(human)soundLoc('chime',t.x,t.z,boosted?.72:.52);
+  else deliverySound('chime',t.x,t.z,boosted?.72:.52);
+  if(S.war?.delivery&&deliveryBlock({owner:a,radio:true,damage,x:t.x,y:t.y+.78,z:t.z,
+      vx:t.tx-t.x,vy:t.ty-t.y-.78,vz:t.tz-t.z},1,null,t))return;
+  if(human)damageRival(v,damage,false,Math.sin(t.yaw),-Math.cos(t.yaw),t.tx,t.ty,t.tz,'WIRELESS');
+  else wardHit(v,a,damage,false,null,'WIRELESS')
+}
 function botRadio(a,m,t,dt){
   if((t.life-=dt)<=0){a.radioBox=null;return}
-  t.flash=Math.max(0,t.flash-dt*6.1);
-  if((t.wait-=dt)>0)return;
-  t.wait=.144;
-  let target,score=Infinity;
-  for(const b of m.actors){
-    if(!opponent(a,b)||b.safe>0)continue;
-    const d=hyp(b.x-t.x,b.y+1.15-t.y-.78,b.z-t.z);
-    const cost=d-(a.tuned===b&&a.tunedTo>S.age?40:0);
-    if(d<20&&cost<score&&link(t.x,t.y+.78,t.z,b.x,b.y+1.15,b.z)){target=b;score=cost}
-  }
-  if(!target)return;
-  t.tx=target.x;t.ty=target.y+1.15;t.tz=target.z;t.yaw=Math.atan2(t.tx-t.x,t.z-t.tz);
-  const tuned=a.tuned===target&&a.tunedTo>S.age;
-  t.wait=t.super?.32:tuned?.42:.84;t.flash=1;
-  deliverySound('chime',t.x,t.z,tuned?.72:.52);
-  const damage=t.super?23:tuned?21:8;
-  if(!deliveryBlock({owner:a,radio:true,damage,x:t.x,y:t.y+.78,z:t.z,vx:t.tx-t.x,vy:t.ty-t.y-.78,vz:t.tz-t.z},1,null,t))
-    wardHit(target,a,damage,false,null,'WIRELESS')
+  wirelessStep(a,t,dt)
 }
 function botKitStep(a,m,dt){
   a.safe=Math.max(0,a.safe-dt);a.dashCD=Math.max(0,a.dashCD-dt);a.dashTime=Math.max(0,a.dashTime-dt);
@@ -2991,7 +3044,7 @@ function botDrop(a,m){
   }
 }
 function botGhost(a,life){
-  a.cloak=life;a.wind=0;a.reveal=a.mark=a.spotted=0;
+  a.cloak=life;loseWireless(a);a.wind=0;a.reveal=a.mark=a.spotted=0;
   a.holdFire=life===5?1.12:.72;
   deliverySound('ghost',a.x,a.z)
 }
@@ -3207,6 +3260,7 @@ function occupy(id,name,resume=false,_solo=false,newPlayer=false,sniper=false,ch
   }
   a.peer=true;a.name=name;a.inbox=[];a.ack=a.received=0;a.credit=4;a.lastInput=tick;
   if(!resume){
+    wirelessTags.delete(a);loseWireless(a);
     // Preserve the drafted character across disconnects and bot cover.
     // A substitute choosing a different character starts with fresh perks.
     if(a.character!==character||!!a.sniper!==!!sniper){
@@ -3240,6 +3294,7 @@ function vacate(id){
   const a=players[id];
   if(!a.peer)return;
   m.plays?.delete(a);
+  wirelessTags.delete(a);loseWireless(a);
   a.botStart={kos:a.kills,downs:a.deaths,records:a.banked,catches:a.catches};
   a.assists=0;
   for(const v of players)delete v.taggers?.[id];
@@ -3281,6 +3336,8 @@ function damageRival(target,amount,crit,dx,dz,x,y,z,source){
 }
 function wardHit(v,a,amount,crit=false,origin=null,source=''){
   if(v.dead||v.safe>0||m.closed||m.buzzer||(m.ffa?v===a:v.team===a.team))return;
+  if(source==='WIRELESS'&&v.cloak>0)return;
+  if(!source)tuneWireless(a,v);
   amount=courierBurst(m,v,a,amount);
   const n=Math.min(v.hp+(v===m.holder?m.guard:0),Math.max(1,Math.round(amount)));
   if(!a.peer)botHit(a,v,n,source);

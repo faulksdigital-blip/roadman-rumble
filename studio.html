@@ -1,0 +1,145 @@
+<!doctype html><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roadman Rumble · Player insights</title>
+<style>
+@font-face{font-family:Anton;src:url(/assets/anton-400.woff2)}@font-face{font-family:Barlow;src:url(/assets/barlow-condensed-600.woff2)}
+*{box-sizing:border-box}body{margin:0;background:#0a1015;color:#f6eedc;font:16px/1.5 system-ui,sans-serif;--red:#ff6b34;--blue:#77dcec;--rule:1px solid #293943}
+main{width:min(1170px,93vw);margin:0 auto 60px}header,.toolbar,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{border-bottom:var(--rule);padding:19px 0;color:var(--red);font:20px Anton,Impact,sans-serif;letter-spacing:.07em}
+header span,small,p{color:#b4c3cb;font:14px/1.55 system-ui,sans-serif;letter-spacing:0}
+h1,h2,h3{font:400 26px/1.14 Anton,Impact,sans-serif;margin:0;text-transform:uppercase}h1{font-size:clamp(36px,4vw,54px)}
+h2{margin-bottom:19px}.toolbar{margin:38px 0 30px}
+button,input{border:var(--rule);background:#121c24;color:inherit;padding:10px 15px;font:600 14px system-ui;cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--blue)}.on,button[type=submit]{color:#091119;background:var(--red);border-color:var(--red)}
+input{cursor:text;width:100%;margin:12px 0}article,form{max-width:560px;margin:10vh auto 0}article h2{margin:26px 0 8px}article p{font-size:16px}
+a{color:var(--blue)}.dual{display:grid;grid-template-columns:1fr 1fr;gap:38px}section{border-top:var(--rule);padding:24px 0 26px;min-width:0;overflow:auto}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;background:#101c24;padding:24px;min-width:0}
+.stats b{display:block;font:39px Anton,Impact,sans-serif;margin-top:3px}.stats div:nth-child(2) b{color:var(--blue)}
+table{border-collapse:collapse;font:18px Barlow,system-ui;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px 4px;border-bottom:var(--rule)}th{font:500 13px system-ui;color:#b4c3cb}
+td:first-child,th:first-child{text-align:left}td:first-child{color:#94deea}td{overflow-wrap:anywhere}
+.chart{display:flex;height:154px;gap:3px;align-items:end;border-bottom:var(--rule)}
+.bar{flex:1;background:var(--blue);min-height:1px;position:relative}.bar:hover{background:#fff}.bar i{position:absolute;background:var(--red);inset:auto 0 0}
+.legend{display:flex;justify-content:space-between;gap:10px;margin-top:10px;color:#b4c3cb;font-size:13px}
+#status{color:#fb9974}#trend{margin-top:24px}
+@media(max-width:770px){.dual{grid-template-columns:1fr;gap:0}.stats{grid-template-columns:1fr 1fr;padding:16px}th{font-size:12px}table{font-size:16px}.chart{gap:1px}.stats b{font-size:32px}}
+</style>
+<main><header>ROADMAN RUMBLE <span id="stamp"></span></header>
+<form hidden><h1>Player insights</h1><label><input id="key" type="password" placeholder="Owner access key" aria-label="Owner access key" autocomplete="off" required></label><button type="submit">View report</button></form>
+<p id="status" role="status"></p><article hidden></article>
+<div id="dash" hidden><div class="toolbar"><h1>Player insights</h1><nav><button data-range="7">7 days</button><button data-range="28">28 days</button><button data-range="90">90 days</button><button id="download">Export CSV</button><button id="refresh">Refresh</button><button id="lock">Lock</button></nav></div>
+<div id="data"></div></div></main>
+<script>
+const local=null;
+const el=s=>document.querySelector(s),root=el('#data'),msg=el('#status'),text=(tag,value,parent)=>{
+ const node=document.createElement(tag);node.textContent=value;parent.append(node);return node
+};
+const fmt=n=>Number(n||0).toLocaleString('en-GB'),hours=n=>!n?'0 s':n<60?n+' s':n<3600?Math.floor(n/60)+'m '+n%60+'s':(n/3600).toFixed(2)+' h',pct=(n,d)=>d?(n*100/d).toFixed(1)+'%':'—';
+const sum=(list,k)=>list.reduce((v,r)=>v+r[k],0),date=d=>new Date(d*86400000).toISOString().slice(0,10);
+let days=28,key='',ver=0;
+function table(parent,title,cols,rows,note){
+ const section=text('section','',parent);text('h2',title,section);
+ const tab=text('table','',section),line=text('tr','',tab);
+ cols.forEach(v=>text('th',v,line));
+ for(const row of rows){const tr=text('tr','',tab);row.forEach(v=>text('td',v,tr))}
+ if(!rows.length)text('p','No activity in this period.',section);
+ if(note)text('p',note,section)
+}
+function render(d){
+ root.replaceChildren();
+ el('#download').onclick=()=>{
+   const lines=[['period_days','segment','label','visits','played','attributed_signups','play_seconds','active_accounts']];
+   for(const [list,k] of [[d.sources,'source'],[d.campaigns,'campaign'],[d.engines,'engine'],[d.trend,'day']])
+     for(const r of list){
+       const label=k==='day'?date(r.day):String(r[k]).replace(/^[=+@-]/,"'"+String(r[k])[0]);
+       lines.push([d.days,k,label,r.visits,r.played,r.signups,r.seconds,k==='day'?(d.daily.find(a=>a.day===r.day)?.players||0):''])
+     }
+   for(const r of d.gameplay)lines.push([d.days,'play',r.mode+' / '+['Palmer Street','Lockside','Crown Yard'][r.map]+' / '+(r.member?'member':'guest'),'','','',r.seconds,'']);
+   const a=document.createElement('a');
+   a.href=URL.createObjectURL(new Blob([lines.map(row=>row.join(',')).join('\r\n')],{type:'text/csv'}));
+   a.download='roadman-rumble-'+date(d.today)+'-'+d.days+'d.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ };
+ const visits=sum(d.trend,'visits'),started=sum(d.trend,'played'),seconds=sum(d.gameplay,'seconds');
+ el('#stamp').textContent=date(d.today-d.days+1)+'  —  '+date(d.today)+' UTC';
+ const stats=text('div','',root);stats.className='stats';
+ for(const [label,val,hint] of [['Visits',fmt(visits),'Game menus reached'],['Played',fmt(started),pct(started,visits)+' of visits'],
+  ['Active play',hours(seconds),started?Math.round(seconds/started/6)/10+' min per playing visit':'No play yet'],
+  ['Accounts created',fmt(sum(d.trend,'signups')),fmt(d.players.total)+' total accounts']]){
+  const cell=text('div','',stats);text('small',label,cell);text('b',val,cell);text('small',hint,cell)
+ }
+ const graph=text('section','',root);graph.id='trend';
+ text('h2','Daily traffic',graph);
+ const chart=text('div','',graph);chart.className='chart';const peak=Math.max(1,...d.trend.map(x=>Math.max(x.visits,x.played)));
+ for(let i=1-d.days;i<=0;i++){
+   const day=d.today+i,r=d.trend.find(t=>t.day===day)||{visits:0,played:0};
+   const bar=text('div','',chart);bar.className='bar';bar.style.height=100*Math.max(r.played,r.visits)/peak+'%';
+   bar.title=date(day)+' · '+r.visits+' visits · '+r.played+' played · '+(d.daily.find(a=>a.day===day)?.players||0)+' active accounts';
+   bar.setAttribute('aria-label',bar.title);bar.setAttribute('role','img');
+   text('i','',bar).style.height=Math.min(100,r.played*100/Math.max(1,r.visits))+'%'
+ }
+ const legend=text('div','',graph);legend.className='legend';text('span',date(d.today-d.days+1),legend);
+ const lab=text('span','',legend);text('span','■ Visits   ',lab).style.color='#77dcec';text('span','■ Played',lab).style.color='#ff6b34';text('span','Today',legend);
+ const cols=text('div','',root);cols.className='dual';
+ for(const [rows,k,title] of [[d.sources,'source','Traffic sources'],[d.campaigns,'campaign','Campaigns']]){
+   table(cols,title,['Channel','Visits','Played','Joined','Time'],rows.map(r=>[r[k],fmt(r.visits),fmt(r.played),fmt(r.signups),hours(r.seconds)]))
+ }
+ const pairs=text('div','',root);pairs.className='dual';
+ table(pairs,'Player engagement',['Accounts','Count'],[['Active accounts',d.active.players],['Played on 2+ days',d.active.returning],['Played 30+ min',d.active.halfHour],['Played 2+ hours',d.active.twoHours],['Distinct online matches',d.matches.matches]],'Match counts require at least one signed-in finisher. Playtime includes solo modes.');
+ table(pairs,'Retention',['Return day','Eligible','Returned','Rate'],d.retention.map(r=>['Day '+r.n,r.eligible,r.returned,pct(r.returned,r.eligible)]),'Signed-in players who played again on the exact day after their first measured play. Only completed UTC days count.');
+ const third=text('div','',root);third.className='dual';
+ const breakdown=k=>{
+   const counts=new Map();
+   for(const r of d.gameplay){const group=k==='map'?['Palmer Street','Lockside','Crown Yard'][r.map]:r.mode;
+     const a=counts.get(group)||[0,0];a[r.member]+=r.seconds;counts.set(group,a)}
+   return [...counts].sort((a,b)=>b[1][0]+b[1][1]-a[1][0]-a[1][1]).map(([name,[g,m]])=>[name,hours(g),hours(m),pct(g+m,seconds)])
+ };
+ table(third,'Game modes',['Mode','Guest','Member','Share'],breakdown('mode'));
+ table(third,'Map rotation',['Map','Guest','Member','Share'],breakdown('map'));
+ const last=text('div','',root);last.className='dual';
+ table(last,'Audience now',['Reach','Accounts'],[['Verified email',fmt(d.mail.verified)],['Opted in to news',fmt(d.mail.subscribed)]],'Only verified, opted-in addresses qualify for game news. Counts exclude revoked consent.');
+ table(last,'Rendering',['Version','Visits','Played','Playtime'],d.engines.map(r=>[r.engine,r.visits,r.played,hours(r.seconds)]));
+ text('p','Visits count menu loads, including reloads. Guest counts can include repeat visits. Activity samples and attributed signups exclude opted-out players. Abrupt exits can reduce measured playtime. Account totals cover all registered users.',root);
+ for(const b of document.querySelectorAll('[data-range]'))b.classList.toggle('on',+b.dataset.range===days)
+}
+async function request(route,body){
+ const res=await fetch('/api/'+route,{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
+   headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},body:JSON.stringify(body)});
+ const r=await res.json();if(!res.ok)throw Error(r.error);return r
+}
+function lock(){
+ ver++;key='';el('#download').onclick=null;root.replaceChildren();el('#stamp').textContent='';el('#dash').hidden=true;el('form').hidden=false
+}
+async function load(){
+ const epoch=++ver;msg.textContent='';
+ try{const d=local?local[days]:await request('insights',{days});if(ver!==epoch)return;
+   render(d);el('form').hidden=true;el('#dash').hidden=false
+ }catch(e){if(epoch===ver){lock();msg.textContent=e.message}}
+}
+const article=el('article');
+if(location.pathname==='/api/unsubscribe'){
+ article.hidden=false;const k=location.hash.slice(1);history.replaceState(null,'',location.pathname);
+ text('h1','Game news',article);
+ const button=text('button','Unsubscribe',article);button.onclick=async()=>{
+  try{await request('leave',{key:k});button.remove();text('p','You’re unsubscribed from Roadman Rumble news.',article)}
+  catch(e){msg.textContent=e.message}
+ }
+}else if(location.pathname==='/api/privacy'){
+ article.hidden=false;document.title='Roadman Rumble · Privacy';
+ text('h1','Player privacy',article);
+ text('p','Guest play needs no account. A player name is visible in matches and rankings. Accounts save a password hash, career results and sign-in sessions. Remember me keeps the session cookie for up to 30 days.',article);
+ text('h2','Email',article);
+ text('p','A verified address lets you sign in and recover your account. Resend handles account emails when enabled. Game news and offers require a separate choice. Change it in Career → Account → Email & recovery.',article);
+ text('h2','Game measurement',article);
+ text('p','We count visits, referral categories, approved campaign names and foreground play by mode and map. No guest tracking cookie or fingerprint is used. Anonymous visit keys expire after 30 minutes without play. Account play totals help us understand return visits. Daily account activity covers up to 90 days and aggregate trends cover up to a year.',article);
+ text('p','Do Not Track and Global Privacy Control disable these optional activity samples. Changing this browser setting takes effect on reload. Saved match results and account records are independent.',article);
+ const b=text('button','',article),label=()=>b.textContent=localStorage.getItem('rr.measure')==='off'?'Allow game measurement':'Turn off game measurement';
+ text('h2','Motion capture',article);
+ text('p','The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.',article);
+ b.onclick=()=>{if(localStorage.getItem('rr.measure')==='off')localStorage.removeItem('rr.measure');else localStorage.setItem('rr.measure','off');label()};label()
+}else{
+ el('form').onsubmit=e=>{e.preventDefault();key=el('#key').value.trim();el('#key').value='';load()};
+ el('#lock').onclick=lock;el('#refresh').onclick=load;
+ for(const b of document.querySelectorAll('[data-range]'))b.onclick=()=>{days=+b.dataset.range;load()};
+ if(local){el('#refresh').hidden=el('#lock').hidden=true;load()}
+ else{lock();window.addEventListener('pagehide',lock)}
+}
+</script></html>

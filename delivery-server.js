@@ -51,6 +51,7 @@ const server=http.createServer(async(req,res)=>{
     'Cache-Control':'no-store','Permissions-Policy':'camera=(), microphone=(), geolocation=()'
   }))res.setHeader(key,value);
   if(route==='/__ue/log'||route==='/favicon.ico')return stop(204);
+  if(career && (route==='/admin'||route==='/admin/'))return career.serveAccounts(accounts,req,res,'studio');
   if(career && route.startsWith('/api/'))return career.serveAccounts(accounts,req,res,route.slice(5));
   if(!['GET','HEAD'].includes(req.method))return stop(405);
   if(route==='/healthz'){
