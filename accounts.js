@@ -274,17 +274,17 @@ function service(db,secure,options){
     }
     return req.socket.remoteAddress
   }
-  // Match existing hashes byte for byte. New credentials stay readable by a
-  // rollback deployment. Never normalise or trim a supplied password.
+  // Keep old hashes usable. Count new passwords by code point without
+  // trimming or normalising them. A code point can use two UTF-16 units.
   const hash=(password,salt)=>derive(password,salt,64,{N:32768,r:8,p:3,maxmem:48*1024*1024});
-  const existingPassword=p=>typeof p==='string'&&p.length>=12&&p.length<=128;
-  const newPassword=p=>existingPassword(p)&&Array.from(p).length>=15&&p.isWellFormed();
+  const existingPassword=p=>typeof p==='string'&&p.length>=8&&p.length<=256&&p.isWellFormed()&&Array.from(p).length<=128;
+  const newPassword=p=>existingPassword(p)&&Array.from(p).length>=8;
   async function runHash(fn){
     if(working>=2)throw Error('Busy');
     working++;
     try{return await fn()}finally{working--}
   }
-  const mail=mailService(db,{allowed,identify,client,hash,newPassword,token,transaction,runHash,end},
+  const mail=mailService(db,{allowed,identify,client,hash,newPassword,existingPassword,token,transaction,runHash,end},
     options.deliver===undefined?(secure?transport():null):options.deliver);
   const studio=studioService(db,{allowed,identify,client,transaction,secure,mail,options,adminSession});
   const resolveLogin=name=>name.includes('@')?mail.login(name):lookup.get(name);
@@ -323,16 +323,18 @@ function service(db,secure,options){
       if(req.method!=='POST'||!(methods.has(route)||mail.routes.has(route)||studio.routes.has(route)))return fail(404,'Unknown request.');
       if(!permitted(req))return fail(403,'Reload and try again.');
       const chunks=[];let length=0;
-      if(Number(req.headers['content-length'])>1536)return fail(413,'Request too long.');
+      // A password change carries two strings, each up to 128 escaped code points.
+      const maxBody=route==='password'?3328:1536;
+      if(Number(req.headers['content-length'])>maxBody)return fail(413,'Request too long.');
       for await(const chunk of req){
-        if((length+=chunk.length)>1536)return fail(413,'Request too long.');
+        if((length+=chunk.length)>maxBody)return fail(413,'Request too long.');
         chunks.push(chunk)
       }
       let data;
       try{data=JSON.parse(Buffer.concat(chunks).toString())}catch{return fail(400,'Invalid request.')}
       if(!data||typeof data!=='object'||Array.isArray(data))return fail(400,'Invalid request.');
       if(studio.routes.has(route))return await studio.handle(req,route,data,send,fail);
-      if(mail.routes.has(route))return await mail.handle(req,route,data,send,fail,studio.ownsDashboard);
+      if(mail.routes.has(route))return await mail.handle(req,route,data,send,fail,studio.ownsDashboard,studio.recovery);
       const dashboard=route==='admin-login';
       if(route==='admin-logout'){
         const previous=adminToken(req);
@@ -406,7 +408,7 @@ function service(db,secure,options){
       const address=create?normal(data.email):'';
       if(address&&(!valid(address)||!mail.enabled))return fail(400,'Email unavailable. Check the address or leave it blank.');
       if((create&&!newPassword(password))||(changing&&!newPassword(data.newPassword)))
-        return fail(400,'Use a password of 15–128 characters.');
+        return fail(400,'Use a password of 8–128 characters.');
       if(!existingPassword(password))return fail(400,'Enter your current password.');
       if(changing&&password===data.newPassword)return fail(400,'Choose a different password.');
       if(!allowed('ip:'+client(req),18)||!allowed('name:'+name.toLowerCase(),8)){

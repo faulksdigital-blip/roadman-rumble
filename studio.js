@@ -58,6 +58,46 @@ function report(db,days,now=Date.now()){
   return {days,today,active,players,mail,gameplay,retention,matches,sources:reach('source'),campaigns:reach('campaign'),
     engines:reach('engine'),trend:reach('day'),daily:all('SELECT day,count(*) players FROM players_daily WHERE day>=? GROUP BY day',from)}
 }
+// An operator may nominate ONE existing, unlinked legacy account for the
+// configured owner inbox. No player name from an HTTP request is trusted.
+// Pin the original account and password generation at startup, including a
+// missing match, so a restart cannot transfer a grant to a new registration.
+function legacyOwnerRecovery(db,grant,request,transaction){
+  if(!request)return;
+  const spec=typeof request==='string'&&/^(\d{13}):([0-9a-f]{64})$/.exec(request);
+  const deadline=Number(spec?.[1]),now=Date.now();
+  if(!spec||deadline<=now||deadline>now+DAY)return;
+  const fingerprint=s=>digest(s).toString('hex');
+  const ticket=fingerprint(grant+':'+request);
+  const pin=transaction(()=>{
+    db.exec(`CREATE TABLE IF NOT EXISTS owner_recovery(
+      ticket TEXT PRIMARY KEY, player INTEGER REFERENCES players(id) ON DELETE SET NULL,
+      stamp TEXT, expires INTEGER NOT NULL
+    ) STRICT`);
+    db.prepare('DELETE FROM owner_recovery WHERE expires<=?').run(now);
+    const current=db.prepare('SELECT player,stamp FROM owner_recovery WHERE ticket=?').get(ticket);
+    if(current)return current;
+    let player=null,stamp=null;
+    if(!db.prepare('SELECT 1 FROM dashboard_owner').get()){
+      for(const row of db.prepare('SELECT id,name,salt FROM players WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE player=players.id)').iterate()){
+        if(fingerprint(row.name.toLowerCase())!==spec[2])continue;
+        player=row.id;stamp=fingerprint(row.salt);break
+      }
+    }
+    db.prepare('INSERT INTO owner_recovery VALUES(?,?,?,?)').run(ticket,player,stamp,deadline);
+    return {player,stamp}
+  });
+  const lookup=db.prepare(`SELECT id,hash,salt FROM players WHERE id=?
+    AND NOT EXISTS (SELECT 1 FROM contacts WHERE player=players.id)
+    AND NOT EXISTS (SELECT 1 FROM dashboard_owner)`);
+  function candidate(){
+    if(!pin.player||Date.now()>=deadline)return;
+    const player=lookup.get(pin.player);
+    if(player&&fingerprint(player.salt)===pin.stamp)return player
+  }
+  console.info('Owner recovery window: '+(candidate()?'ready':'unavailable'));
+  return email=>fingerprint(email)===grant?candidate():undefined
+}
 function studioService(db,{allowed,identify,client,transaction,mail,options,adminSession}){
   schema(db);
   // Bind once to the player whose verified email matches the configured owner.
@@ -92,6 +132,8 @@ function studioService(db,{allowed,identify,client,transaction,mail,options,admi
     if(pin?.grantDigest!==grant)return 'awaiting-verification';
     return pin.player?'linked':'revoked'
   }
+  const recovery=enabled&&mail.enabled?legacyOwnerRecovery(db,grant,
+    options.ownerRecovery??process.env.RR_OWNER_RECOVERY,transaction):undefined;
   // Only the verifier needs to be deployed. An invalid verifier fails closed.
   const verifier=options.adminDigest??process.env.RR_INSIGHTS_SHA256;
   const key=options.adminKey??process.env.RR_INSIGHTS_KEY;
@@ -175,6 +217,6 @@ function studioService(db,{allowed,identify,client,transaction,mail,options,admi
     v.last=t;v.played=true;v.seq=data.seq;
     return send(200,{ok:true})
   }
-  return {join,page,handle,ownsDashboard,labels:{channels,creative},routes:new Set(['visit','pulse','admin-session','insights'])}
+  return {join,page,handle,ownsDashboard,recovery,labels:{channels,creative},routes:new Set(['visit','pulse','admin-session','insights'])}
 }
 module.exports={studioService,report};

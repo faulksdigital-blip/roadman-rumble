@@ -43,8 +43,9 @@ body.signin{background:linear-gradient(90deg,#090f15 8%,#090f15f5 32%,#090f1550 
  <h1>Player insights</h1>
  <form id="login" method="post">
   <label>Admin email<input type="email" id="email" name="email" autocomplete="username" maxlength="254" required></label>
-  <label>Password<input type="password" id="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+  <label>Password<input type="password" id="password" name="password" autocomplete="current-password" minlength="8" pattern=".{8,128}" title="Use 8–128 characters." required></label>
   <button type="submit">Sign in</button>
+  <footer><a href="/classic#recover">Forgot password?</a></footer>
  </form>
  <form id="backup" hidden method="post">
   <label>Owner access key<input id="key" type="password" autocomplete="off" required></label>

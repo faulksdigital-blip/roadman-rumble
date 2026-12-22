@@ -31,10 +31,11 @@ function mailService(db,helpers,deliver){
       at INTEGER NOT NULL, choice INTEGER NOT NULL, source TEXT NOT NULL, wording TEXT NOT NULL
     ) STRICT;
   `);
-  const {allowed,identify,client,hash,newPassword,token,transaction,runHash,end}=helpers;
+  const {allowed,identify,client,hash,newPassword,existingPassword,token,transaction,runHash,end}=helpers;
   const challenges=new Map(), pepper=randomBytes(32).toString('hex');
   const contact=db.prepare('SELECT * FROM contacts WHERE player=?');
-  const byAddress=db.prepare('SELECT id,name,hash,salt FROM players JOIN contacts ON player=id WHERE email=?');
+  const byAddress=db.prepare('SELECT id,name,hash,salt FROM players JOIN contacts ON player=id WHERE email=? AND verified>0');
+  const taken=db.prepare('SELECT 1 FROM contacts WHERE email=?');
   const byId=db.prepare('SELECT hash,salt FROM players WHERE id=?');
   const audit=db.prepare('INSERT INTO consent_events(player,at,choice,source,wording) VALUES(?,?,?,?,?)');
   function notify(letter){
@@ -60,13 +61,23 @@ function mailService(db,helpers,deliver){
     const now=Date.now(),key=kind+user.id;
     for(const [k,q] of challenges)if(q.until<=now)challenges.delete(k);
     if(challenges.size>=1024||!allowed('mail:'+kind+':'+email,1)||!allowed('outgoing',60))return false;
+    const previous=challenges.get(key);
     const code=randomBytes(6).toString('hex').toUpperCase();
     const q={email,stamp:user.hash,proof:digest(pepper+key+code),tries:5,until:now+900000};
+    // Preserve a usable code while the provider accepts a resend. Never
+    // resurrect a consumed code, extend its lifetime or refill its tries.
+    if(previous?.email===email&&previous.stamp===user.hash)q.previous=previous;
     challenges.set(key,q);
     const action=kind==='reset'?'reset your password':'verify your email';
     notify({to:email,subject:kind==='reset'?'Reset your Roadman Rumble password':'Verify your Roadman Rumble email',
       text:'Enter '+code+' in Roadman Rumble to '+action+'. The code expires in 15 minutes. Never share it. If you did not request this, ignore this email.'})
-      .then(ok=>{if(!ok&&challenges.get(key)===q)challenges.delete(key)});
+      .then(ok=>{
+        const prior=q.previous;
+        delete q.previous;
+        if(ok||challenges.get(key)!==q)return;
+        if(prior&&prior.until>Date.now()&&prior.tries>0)challenges.set(key,prior);
+        else challenges.delete(key)
+      });
     return true
   }
   function consume(kind,user,email,code){
@@ -74,17 +85,21 @@ function mailService(db,helpers,deliver){
     const key=kind+user.id,q=challenges.get(key);
     if(!q||q.email!==email||q.stamp!==user.hash||q.until<=Date.now())return false;
     if(--q.tries<=0)challenges.delete(key);
-    if(!timingSafeEqual(q.proof,digest(pepper+key+normal(code).toUpperCase())))return false;
+    const proof=digest(pepper+key+normal(code).toUpperCase());
+    if(!timingSafeEqual(q.proof,proof)){
+      const prior=q.previous;
+      if(!prior||prior.until<=Date.now()||prior.tries--<=0||!timingSafeEqual(prior.proof,proof))return false
+    }
     challenges.delete(key);
     return true
   }
   function start(id,email){
     if(!deliver||!valid(email))return false;
-    if(!byAddress.get(email))issue('verify',email,{id,...byId.get(id)});
+    if(!taken.get(email))issue('verify',email,{id,...byId.get(id)});
     return true
   }
   const routes=new Set(['contact','verify','recover','reset','subscribe','leave']);
-  async function handle(req,route,data,send,fail,claimOwner){
+  async function handle(req,route,data,send,fail,claimOwner,recoverOwner){
     const email=normal(data.email),self=identify(req),ip=client(req);
     if(!allowed('mail-ip:'+ip,24))return fail(429,'Try again in a minute.');
     if(route==='leave'){
@@ -102,15 +117,21 @@ function mailService(db,helpers,deliver){
     if(!deliver)return fail(503,'Email delivery is not configured on this server.');
     if(!valid(email))return fail(400,'Enter a valid email address.');
     const bad=()=>fail(400,'Invalid or expired code. Request a new one.');
+    function recipient(){
+      const verified=byAddress.get(email);
+      if(verified||!recoverOwner||taken.get(email))return verified;
+      const legacy=recoverOwner(email);
+      if(legacy)return {...legacy,legacy:true}
+    }
     if(route==='recover'){
       if(!allowed('recover-ip:'+ip,6))return fail(429,'Try again in a minute.');
-      const person=byAddress.get(email);
+      const person=recipient();
       if(person)issue('reset',email,person);
       return send(200,anonymous)
     }
     if(route==='reset'){
-      if(!newPassword(data.password))return fail(400,'Use a password of 15–128 characters.');
-      const person=byAddress.get(email);
+      if(!newPassword(data.password))return fail(400,'Use a password of 8–128 characters.');
+      const person=recipient();
       const salt=randomBytes(16).toString('hex');
       // Reserve capacity before consuming the code. Consume synchronously
       // inside the slot so concurrent attempts cannot start a second hash.
@@ -127,9 +148,18 @@ function mailService(db,helpers,deliver){
       }
       if(!derived)return bad();
       const rows=transaction(()=>{
-        if(byAddress.get(email)?.id!==person.id)return null;
+        const current=recipient();
+        if(current?.id!==person.id||current.legacy!==person.legacy)return null;
         const changed=db.prepare('UPDATE players SET hash=?,salt=? WHERE id=? AND hash=?').run(derived.toString('hex'),salt,person.id,person.hash);
         if(!changed.changes)return null;
+        if(person.legacy){
+          // Only a successful, single-use inbox proof can link the address.
+          // A failed claim rolls back the password update too.
+          const now=Date.now();
+          db.prepare('INSERT INTO contacts(player,email,verified,changed,leaveKey) VALUES(?,?,?,?,?)')
+            .run(person.id,email,now,now,randomBytes(24).toString('hex'));
+          if(!claimOwner?.(person.id,true))throw Error('Owner binding unavailable')
+        }
         return db.prepare('DELETE FROM sessions WHERE player=? RETURNING token').all(person.id)
       });
       if(!rows)return bad();
@@ -143,14 +173,14 @@ function mailService(db,helpers,deliver){
     if(route==='contact'){
       if(!allowed('link:'+id,5))return fail(429,'Try again in a minute.');
       const p=data.password;
-      if(typeof p!=='string'||p.length<12||p.length>128)return fail(400,'Enter your current password.');
+      if(!existingPassword(p))return fail(400,'Enter your current password.');
       const key=await runHash(()=>hash(p,person.salt));
       if(!timingSafeEqual(key,Buffer.from(person.hash,'hex'))||identify(req)?.id!==id||person.hash!==byId.get(id)?.hash)
         return fail(401,'Check your password and sign-in.');
       if(!start(id,email))return fail(400,'Unable to link this address. Check it or wait a minute.');
       return send(200,{...status(id),pending:email})
     }
-    if(!consume('verify',person,email,data.code)||byAddress.get(email))return bad();
+    if(!consume('verify',person,email,data.code)||taken.get(email))return bad();
     const prior=contact.get(id),now=Date.now();
     const removed=transaction(()=>{
       if(prior?.subscribed)audit.run(id,now,0,'address-change','rr-game-news-v1');
