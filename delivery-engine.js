@@ -1795,6 +1795,7 @@ function flyVinyl(m,dt){
   }
 }
 function deliveryKO(m,v,src){
+  if(!m.practice&&!m.tutorial&&!m.ffa)crewLoss(m,v);
   rankKO(m,src,v);
   if(m.helpers?.has(v)){
     for(const [a,t] of m.helpers.get(v))if(a!==src&&S.age-t<5.4)a.assists=(a.assists||0)+1;
@@ -2096,18 +2097,144 @@ function studioLanes(g){
 }
 // Two ranks outside the scoring lanes. Both crews get the same run-in.
 const deckStarts=[[-40,-8],[-40,8],[-45,10],[-45,-10]];
-// A crew always returns to the same end of the estate. The far alcoves
-// let a trapped side escape by the alternate street or the back way.
+// Check every street exit, including the back alleys, for both crews.
 const homeStreets=[[-40,-8],[-40,8],[-45,-6],[-45,6],[-52,-10],[-52,8],[-55,-17],[-55,18],[-34,9],[-33,-8],[-32,17],[-33,-17]];
-// Only walk out along the outer boundary when all familiar exits are covered.
+
 const alternateStreets=[
   ...[-60,-57,-53,-49,-45,-41,-37,-33,-29].flatMap(x=>[[x,-27],[x,27],[x,0]]),
   ...[-23,-19,-15,-11,-7,-3,3,7,11,15,19,23].flatMap(z=>[[-60,z],[-29,z]])
 ];
+// Permanent map orientation and crew identity never change. 'sign' only
+// decides which edge each crew may use on its next life.
+function crewSpawnState(m){
+  return m.spawnState??={sign:1,flips:0,lock:0,wave:0,sample:-1,pressure:[0,0],
+    recent:[],last:new Map(),fallen:[]}
+}
+function crewHome(m,state,team){
+  return (m.reverseHome?team:-team)*state.sign
+}
+function crewPressure(m,state,team){
+  const home=crewHome(m,state,team);
+  let push=0,deep=0,held=0,back=0;
+  for(const b of m.actors){
+    if(b.dead)continue;
+    const x=b.x*home;
+    if(b.team===team){if(x>=24)held++;continue}
+    if(x>=24)push++;
+    if(x>=32)deep++;
+    if(x<=-24)back++
+  }
+  return {push,deep,held,back}
+}
+function watchCrewEnds(m){
+  const st=crewSpawnState(m);
+  if(m.clock<st.sample)return;
+  st.sample=m.clock+.25;
+  for(const team of [1,-1]){
+    const i=discSide(team),{push,deep,held,back}=crewPressure(m,st,team);
+    // Passing through a goal or sending one runner down a flank isn't control.
+    const occupied=push>=2&&deep>0&&held<push&&back<2;
+    st.pressure[i]=occupied?Math.min(3,st.pressure[i]+.25):Math.max(0,st.pressure[i]-.5)
+  }
+}
+function crewLoss(m,v){
+  const st=crewSpawnState(m);
+  st.fallen.push({team:v.team,x:v.x,z:v.z,at:m.clock,early:m.clock-v.born<6});
+  if(st.fallen.length>16)st.fallen.shift()
+}
+function crewExit(p){
+  const inward=Math.atan2(-p.x,p.z);
+  for(const offset of [0,.35,-.35,.7,-.7,1.05,-1.05,1.4,-1.4]){
+    const yaw=inward+offset,dx=Math.sin(yaw),dz=-Math.cos(yaw);
+    if(dx*p.x>0||!link(p.x,p.y+.62,p.z,p.x+dx*4,p.y+.62,p.z+dz*4,.35)||
+       !link(p.x,p.y+1.22,p.z,p.x+dx*4,p.y+1.22,p.z+dz*4,.38))continue;
+    let y=p.y,ok=true;
+    for(let step=.5;step<=4;step+=.5){
+      const x=p.x+dx*step,z=p.z+dz*step,h=groundHeight(x,z,.4);
+      if(Math.abs(h-y)>.25||!canStand(x,h,z,.35,1.84)){ok=false;break}
+      y=h
+    }
+    if(ok)return yaw
+  }
+}
+function crewSites(side){
+  const spots=[],seen=new Set();
+  for(const [x,z] of homeStreets.concat(alternateStreets)){
+    const p=deliveryNav.nearest(-x*side,.14,z),id=p.x+','+p.z;
+    if(seen.has(id)||side*p.x<28||p.y<-.02||p.y>.19||
+        Math.abs(groundHeight(p.x,p.z,.4)-p.y)>.019||!canStand(p.x,p.y,p.z,.74,1.88))continue;
+    seen.add(id);
+    const yaw=crewExit(p);
+    if(yaw!==undefined)spots.push({x:p.x,y:p.y,z:p.z,yaw})
+  }
+  return spots
+}
+function crewSpawn(m,a){
+  const st=crewSpawnState(m),now=m.clock;
+  let home=crewHome(m,st,a.team);
+  const {push,deep,held,back}=crewPressure(m,st,a.team);
+  // Commit only at a respawn. The other team gets the opposite assignment
+  // atomically. Never move a living player or split a returning wave.
+  const wipe=push>=3&&held===0;
+  const pinned=deep>=2&&st.pressure[discSide(a.team)]>=1.5;
+  const trapped=deep>0&&st.fallen.filter(v=>v.team===a.team&&v.x*home>24&&v.early&&now-v.at<12).length>=2;
+  if(now>=st.lock&&now>=st.wave&&push>held&&push>back&&back<2&&
+      (wipe||deep>=3||pinned||trapped)){
+    home=-home;st.sign=-st.sign;st.flips++;st.lock=now+18;
+    st.pressure.fill(0)
+  }
+  st.wave=now+1.4;
+  const sites=m.spawnSites;
+  const prior=st.last.get(a),enemies=[],mates=[],guns=[];
+  for(const b of m.actors){
+    if(b===a||b.dead)continue;
+    if(b.team===a.team){mates.push(b);continue}
+    enemies.push(b);
+    const t=b===P?S.radioBox:b.radioBox;
+    if(t&&t.life>0)guns.push(t)
+  }
+  let best=Infinity,at;
+  for(const p of sites[home>0?1:0]){
+    let cost=Math.abs(Math.abs(p.x)-42)*.64+Math.abs(p.z)*.27;
+    let mate=100,closest=100;
+    for(const b of mates)mate=Math.min(mate,hyp(p.x-b.x,p.z-b.z));
+    if(mate<1.1)cost+=100000;
+    cost+=Math.max(0,5-mate)*16;
+    for(const b of enemies){
+      const d=hyp(p.x-b.x,p.z-b.z);
+      closest=Math.min(d,closest);
+      if(d<16)cost+=3000+100*(16-d);
+      cost+=Math.max(0,24-d)*6;
+      if(cost>=best)break;
+      if(d<52&&link(p.x,p.y+1.4,p.z,b.x,b.y+1.45,b.z))
+        cost+=d<30?600+(30-d)*15:12+(52-d)*2
+    }
+    if(cost>=best)continue;
+    for(const t of guns)if(hyp(p.x-t.x,p.z-t.z)<26&&link(t.x,t.y+.78,t.z,p.x,p.y+1.15,p.z))cost+=900;
+    for(const g of m.goals)cost+=Math.max(0,18-hyp(p.x-g.x,p.z-g.z))*2;
+    for(const r of m.loot)cost+=Math.max(0,9-hyp(p.x-r.x,p.z-r.z))*2;
+    for(const f of st.fallen){
+      if(now-f.at<13)cost+=Math.max(0,15-hyp(p.x-f.x,p.z-f.z))*(1-(now-f.at)/13)*(f.team===a.team?3:1)
+    }
+    for(const q of st.recent){
+      if(now-q.at<8)cost+=Math.max(0,9-hyp(p.x-q.x,p.z-q.z))*(1-(now-q.at)/8)*2
+    }
+    if(prior)cost+=Math.max(0,12-hyp(p.x-prior.x,p.z-prior.z))*2.6;
+    cost+=Math.abs(Math.min(closest,64)-38)*.27;
+    if((p.z>0)!==!!(a.role%2))cost+=1.5;
+    if(cost<best){best=cost;at=p}
+  }
+  st.last.set(a,at);
+  st.recent.push({x:at.x,z:at.z,at:now});
+  if(st.recent.length>8)st.recent.shift();
+  return at
+}
+
 function vinylSpawn(m,a,opening){
   if(m.ffa)return knockoutSpawn(m,a,opening);
   const v=a.role,team=m.reverseHome?-a.team:a.team;
   if(m.practice)return deliveryNav.nearest(1.6,.14,-11.3);
+  m.spawnSites??=[crewSites(-1),crewSites(1)];
   if(opening){
     // Swap lanes inside each rank for both teams together. This keeps
     // runners in opposite crews equally far from their first pressing.
@@ -2119,33 +2246,7 @@ function vinylSpawn(m,a,opening){
     const [x,z]=deckStarts[lane];
     return deliveryNav.nearest(x*team,.14,z)
   }
-  const side=discSide(team);
-  m.respawns??=[null,null];
-  const candidates=m.respawns[side]??=homeStreets.concat(alternateStreets).map(([x,z])=>deliveryNav.nearest(x*team,.14,z));
-  let best=-Infinity,at;
-  for(let i=0;i<candidates.length;i++){
-    if(i===homeStreets.length&&best>-500)break;
-    const p=candidates[i];
-    if(-team*p.x<28||p.y<-.05||p.y>.35)continue;
-    let risk=0,nearest=80,occupied=false;
-    for(const b of m.actors){
-      if(b===a||b.dead)continue;
-      const d=hyp(p.x-b.x,p.z-b.z);
-      if(b.team===a.team){if(d<1.1)occupied=true;if(d<3)risk+=40;continue}
-      nearest=Math.min(nearest,d);
-      if(d<30&&link(p.x,p.y+1.4,p.z,b.x,b.y+1.45,b.z))risk+=16
-    }
-    for(const g of m.goals)risk+=Math.max(0,18-hyp(p.x-g.x,p.z-g.z))*2;
-    // Keep a preferred side for each role unless that exit is contested.
-    // Keep line-of-sight and studio preferences inside each safety tier.
-    // If the entire end is camped, maximise separation before considering cover.
-    if(occupied)risk+=2000;
-    if(nearest<16)risk+=1000+80*(16-nearest);
-    const score=-risk-8*Math.max(0,23-nearest)-Math.abs(nearest-37)*.25-
-      Math.abs(Math.abs(p.x)-41)*.42+(i%2===v%2?4:0);
-    if(score>best){best=score;at=p}
-  }
-  return at||candidates[0]
+  return crewSpawn(m,a)
 }
 function resetCourier(a){
   a.vinyl=a.vinylThrow=0;a.vinylAim=false;a.toss=null;a.orderTime=0;
@@ -2156,7 +2257,7 @@ function respawnCourier(a,m,opening=false){
   const focus=m.practice?m.goals[0]:opening?{x:0,z:p.z}:m.loot.reduce((n,b)=>hyp(p.x-b.x,p.z-b.z)<hyp(p.x-n.x,p.z-n.z)?b:n,{x:0,z:Math.sign(p.z)*8});
   a.vinyl=0;a.vinylAim=false;a.vinylThrow=0;a.toss=null;
   if(a===P){
-    resetHero(p.x,p.z,m.ffa?p.yaw:Math.atan2(focus.x-p.x,p.z-focus.z));
+    resetHero(p.x,p.z,p.yaw??Math.atan2(focus.x-p.x,p.z-focus.z));
     P.born=S.age;P.safe=m.ffa?2:opening?.9:1.92;P.pitch=-.034;S.respawnAt=S.age;
     if(m.practice){P.vinyl=1;P.pitch=.13}
     else if(!opening)FM.fx('ready');
@@ -2164,7 +2265,7 @@ function respawnCourier(a,m,opening=false){
   }
   const hp=courierHealth(a.sniper?sniperKit(a.id):acts[a.role],m.ffa);
   Object.assign(a,body(p.x,p.z),{dead:false,fall:0,hp,max:hp,pitch:0,scan:0,aim:0,
-    safe:m.ffa?2:0,yaw:m.ffa?Math.PI-p.yaw:Math.atan2(focus.x-p.x,focus.z-p.z),px:p.x,py:p.y,pz:p.z,
+    safe:m.ffa?2:0,yaw:p.yaw!=null?Math.PI-p.yaw:Math.atan2(focus.x-p.x,focus.z-p.z),px:p.x,py:p.y,pz:p.z,
     wind:0,fire:0,speed:0,mark:0,hit:0,hitPause:0,reveal:0,spotted:0,
     tunedUntil:0,tagged:-30,respawn:0,think:rnd(.02,.13),target:null,cool:.26,
     special:rnd(2.7,6.4),action:0,guard:0,hand:a.id%2?1:-1,stuck:0,navTime:0,
@@ -2547,6 +2648,7 @@ function deliveryStep(dt){
     return
   }
   m.clock+=dt;
+  if(!m.practice&&!m.tutorial&&!m.ffa&&!m.buzzer)watchCrewEnds(m);
   wristStep(m,P,dt);
   if(m.tutorial)return m.tutorial.tick(m,dt);
   if(m.practice){P.charge=100;S.ultimate=100;P.energy=100;P.winded=false}
@@ -3242,7 +3344,7 @@ function restore(a){
 function spawn(a,initial){
   const p=vinylSpawn(m,a,initial);
   select(a);
-  resetHero(p.x,p.z,m.ffa?p.yaw:Math.atan2(-p.x,0));
+  resetHero(p.x,p.z,p.yaw??Math.atan2(-p.x,0));
   Object.assign(a,{born:S.age,safe:m.ffa?2:initial?.9:1.92,hitPause:0,fall:0,respawn:0,vinyl:0,vinylThrow:0,
     toss:null,mark:0,hit:0,fire:0,wind:0,aimAt:null,speed:0,reveal:0,credit:6,incoming:null,harm:0,
     lastInput:tick,inbox:[],tunedUntil:0,taggers:{},snap:(a.snap||0)+1});
@@ -3451,6 +3553,7 @@ function snapshot(){
       v.vinylThrow,+v.ground,v.reveal,v.mark,v.cloak,v.safe,v.snap,v.aimAt?v.aimAt.slot+1:0,
       v.hitPause,v.koSide,v.vx,v.vy,v.vz,+v.vinylAim,v.blocks,v.encore,v.dashTime,v.bass].map(round)),
     scopes:players.some(v=>v.sniper)?players.map(v=>v.sniper?[round(v.aim),round(v.scan)]:null):undefined,
+    ends:m.spawnState?.flips?[m.spawnState.flips,round(m.spawnState.lock)]:undefined,
     kit:players.map(packGear),events,starter:m.loot.indexOf(m.starter),
     hunt:m.ffa?[m.holder?.id??-1,m.guard,round(m.drainIn),round(m.holdTime),m.drainTicks||0]:undefined,
     carry:m.crossfade?round(m.carried):undefined,g:m.goals.map(g=>[g.id,round(g.remaining)]),used:m.used,turn:m.turn,leg:m.leg,westFirst:m.westFirst,
