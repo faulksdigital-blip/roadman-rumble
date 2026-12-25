@@ -1,6 +1,6 @@
 {
- "revision": "20261225_132440_012",
- "protocol": "8c8e182502b0",
+ "revision": "20261225_155714_001",
+ "protocol": "59852ba8e746",
  "site": true,
  "files": {
   "/Engine/Config/StagedBuild_Palmer.ini": {
@@ -1723,22 +1723,22 @@
    "type": "text/plain"
   },
   "/classic.html": {
-   "id": "947fdd361efdd1f87725a5c426727ddc9643ad9e34a96891557a53f19a9a3132",
+   "id": "0181f6f4980dc4350696754f513d0c0f98f8e67bf6314d30aced5123d724422e",
    "br": true,
-   "bytes": 3815614,
-   "raw": 6506905,
+   "bytes": 3816780,
+   "raw": 6510508,
    "parts": [
-    "947fdd361efdd1f87725a5c426727ddc9643ad9e34a96891557a53f19a9a3132-0"
+    "0181f6f4980dc4350696754f513d0c0f98f8e67bf6314d30aced5123d724422e-0"
    ],
    "type": "text/html; charset=utf-8"
   },
   "/game.html": {
-   "id": "9259c992a8bc86f92d89d2a34e83e159ee7dbdecb34790641672a1f97d8d65a2",
+   "id": "2a1dc653afa5ba56d2b06771b02667dcccf354ec3fb89d5ebf15b137987dcc5e",
    "br": true,
-   "bytes": 1997361,
-   "raw": 4589321,
+   "bytes": 1998064,
+   "raw": 4592810,
    "parts": [
-    "9259c992a8bc86f92d89d2a34e83e159ee7dbdecb34790641672a1f97d8d65a2-0"
+    "2a1dc653afa5ba56d2b06771b02667dcccf354ec3fb89d5ebf15b137987dcc5e-0"
    ],
    "type": "text/html; charset=utf-8"
   },

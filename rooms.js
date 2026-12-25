@@ -1,6 +1,6 @@
 'use strict';
 const createMatch=require('./delivery-engine');
-const currentBuild='8c8e182502b0';
+const currentBuild='59852ba8e746';
 const {WebSocketServer,WebSocket}=require('ws');
 const {randomBytes,randomInt,createHash}=require('crypto');
 const fs=require('fs'),path=require('path');
