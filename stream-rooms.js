@@ -190,7 +190,7 @@ function streamRooms({rooms,send,reject,label,startGame,startSeat,roster,drawVen
       case 'name':p.name=ws.label=label(ws,o.name);break;
       case 'ready':p.ready=o.value===true;break;
       case 'pitch':
-        if(!host||g.rooms.size||![0,1,2].includes(o.variant)||![0,1,2,3].includes(o.venue)||o.variant===1&&!o.venue)return;
+        if(!host||g.rooms.size||![0,1,2].includes(o.variant)||![0,1,2,3,4].includes(o.venue)||o.variant===1&&!o.venue)return;
         g.variant=o.variant;g.selection=o.venue;
         for(const m of g.members)m.ready=false;
         break;

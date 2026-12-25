@@ -1,11 +1,11 @@
 'use strict';
 const createMatch=require('./delivery-engine');
-const currentBuild='8c734e81db63';
+const currentBuild='8c8e182502b0';
 const {WebSocketServer,WebSocket}=require('ws');
 const {randomBytes,randomInt,createHash}=require('crypto');
 const fs=require('fs'),path=require('path');
 
-const LIVE_LEVEL=2,RANDOM_VENUE=3;
+const LIVE_LEVEL=2,RANDOM_VENUE=4;
 function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=null,fillMs=12000){
   // A new arrival may still need to read the kits. Extend only near the
   // deadline, by at most six seconds in total per search.
@@ -176,7 +176,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
     // Resolve Random once, after the countdown. Keep the lobby choice for
     // rematches and the actual venue for late arrivals and reconnects.
     if(r.selection===RANDOM_VENUE){
-      const choices=(r.variant===1?[1,2]:[0,1,2]).filter(v=>v!==r.venue);
+      const choices=(r.variant===1?[1,2,3]:[0,1,2,3]).filter(v=>v!==r.venue);
       r.venue=choices[randomInt(choices.length)]
     }else r.venue=r.selection;
   }
@@ -394,7 +394,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   }
   function backToLobby(r){
     r.done=false;r.waiting=true;
-    if(r.selection!==RANDOM_VENUE)r.selection=r.variant===1?(r.venue===1?2:1):(r.venue+1)%3;
+    if(r.selection!==RANDOM_VENUE)r.selection=r.variant===1?(r.venue%3+1):(r.venue+1)%4;
     for(const s of r.seats)if(s)s.ready=false;
     waiting(r)
   }
@@ -418,7 +418,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
   function lobbyAction(ws,r,msg){
     switch(msg.t){
       case 'pitch':{
-        if(ws.seat!==r.host||![0,1,2].includes(msg.variant)||![0,1,2,RANDOM_VENUE].includes(msg.venue))return;
+        if(ws.seat!==r.host||![0,1,2].includes(msg.variant)||![0,1,2,3,RANDOM_VENUE].includes(msg.venue))return;
         if(msg.variant===1&&!msg.venue||r.selection===msg.venue&&r.variant===msg.variant)return;
         const restore=r.variant===2&&msg.variant!==2;
         cancelStart(r);r.variant=msg.variant;r.selection=msg.venue;
@@ -461,7 +461,7 @@ function roomsForDelivery(server,endpoint,classic,makeGame=createMatch,accounts=
       room.reserved.some(seat=>seat?.until>Date.now()&&seat.player?.id===ws.player.id)))
       return reject(ws,'Already playing. Close the other match first.');
     const variant=[1,2].includes(msg.variant)?msg.variant:0;
-    const venue=[1,2,RANDOM_VENUE].includes(msg.venue)?msg.venue:+(variant===1);
+    const venue=[1,2,3,RANDOM_VENUE].includes(msg.venue)?msg.venue:+(variant===1);
     // An authenticated join supersedes a soft reconnect hold only after
     // the exclusive reservation check above. A stream also owns a queue slot.
     function releaseHolds(){
